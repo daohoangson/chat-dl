@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { estimateCost } from "../src/providers/antigravity/pricing";
 
 const cli = process.env.CHAT_DL_TEST_BUILT
 	? ["dist/chat-dl.js"]
@@ -48,6 +49,35 @@ function field(number: number, value: string | Buffer): Buffer {
 function numberField(number: number, value: number): Buffer {
 	return Buffer.concat([varint(number * 8), varint(value)]);
 }
+
+test("Antigravity prices mixed requests using separate uncached and cache-read counts", () => {
+	const stats = {
+		inputTokens: 1_000,
+		cacheReadTokens: 2_000,
+		cacheWriteTokens: 0,
+		outputTokens: 100,
+		reasoningTokens: 40,
+	};
+	const estimate = estimateCost([
+		{ stats, modelName: "Gemini 4 Neon (High)" },
+		{ stats, modelId: "gemini-4-hydrogen-tiered-high" },
+		{ stats, modelName: "Unpriced model" },
+		{
+			stats: { ...stats, cacheWriteTokens: 1 },
+			modelName: "Gemini 4 Neon (High)",
+		},
+	]);
+	assert.ok(estimate?.usd !== undefined);
+	assert.ok(Math.abs(estimate.usd - 0.0072) < 1e-10);
+	assert.deepEqual(estimate.excludedModels, [
+		"Gemini 4 Neon (High)",
+		"Unpriced model",
+	]);
+	assert.deepEqual(estimateCost([{ stats }]), {
+		usd: undefined,
+		excludedModels: ["unknown model"],
+	});
+});
 
 test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL rows", (t) => {
 	const root = mkdtempSync(join(tmpdir(), "chat-dl-antigravity-"));
@@ -125,7 +155,14 @@ test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL row
 	database
 		.prepare("INSERT INTO gen_metadata VALUES (0, ?)")
 		.run(
-			field(1, Buffer.concat([field(4, usage), field(21, "Synthetic Model")])),
+			field(
+				1,
+				Buffer.concat([
+					field(4, usage),
+					field(19, "gemini-4-neon"),
+					field(21, "Synthetic Model"),
+				]),
+			),
 		);
 	insert.run(
 		5,
@@ -198,6 +235,8 @@ test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL row
 		cacheReadTokens: 10,
 		reasoningTokens: 4,
 	});
+	assert.ok(Math.abs(envelope.json.estimatedCost.usd - 0.0011715) < 1e-10);
+	assert.deepEqual(envelope.json.estimatedCost.excludedModels, []);
 	assert.ok(exported.includes(userSecret) && exported.includes(outputSecret));
 
 	const directMarkdown = runCli("url2md", input);
@@ -217,6 +256,10 @@ test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL row
 	assert.match(directMarkdown, /synthetic-image\.jpg/);
 	assert.match(directMarkdown, /Full tool output.*synthetic-output\.txt/);
 	assert.match(directMarkdown, /\*\*Reasoning tokens\*\* 4/);
+	assert.match(
+		directMarkdown,
+		/\*\*Estimated API cost \(USD\)\*\* \$0\.0011715/,
+	);
 
 	const oldDate = new Date("2000-01-01");
 	utimesSync(input, oldDate, oldDate);

@@ -24,6 +24,10 @@ const usageSchema = v.object({
 	cacheWriteTokens: index,
 	reasoningTokens: index,
 });
+const costSchema = v.object({
+	usd: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0))),
+	excludedModels: v.array(v.string()),
+});
 const childSchema = v.object({
 	id: v.string(),
 	parentId: v.optional(v.string()),
@@ -45,6 +49,7 @@ export const conversationSchema = v.object({
 	lastModifiedTime: v.optional(v.string()),
 	parentId: v.optional(v.string()),
 	usage: v.optional(usageSchema),
+	estimatedCost: v.optional(costSchema),
 	children: v.optional(v.array(childSchema)),
 	warnings: v.optional(v.array(warningSchema)),
 	steps: v.array(
@@ -72,5 +77,6 @@ export type AntigravityConversation = v.InferOutput<typeof conversationSchema>;
 export type AntigravityStep = AntigravityConversation["steps"][number];
 export type AntigravityAttachment = v.InferOutput<typeof attachmentSchema>;
 export type AntigravityUsage = v.InferOutput<typeof usageSchema>;
+export type AntigravityCost = v.InferOutput<typeof costSchema>;
 export type AntigravityChild = v.InferOutput<typeof childSchema>;
 export type AntigravityWarning = v.InferOutput<typeof warningSchema>;

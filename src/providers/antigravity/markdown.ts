@@ -1,6 +1,10 @@
 import { formatCodeBlock, formatToolInput } from "../../common/markdown";
 import type { ProtectText } from "../../common/secrets";
-import type { AntigravityConversation, AntigravityStep } from "./models";
+import type {
+	AntigravityConversation,
+	AntigravityCost,
+	AntigravityStep,
+} from "./models";
 
 export function renderConversation(
 	conversation: AntigravityConversation,
@@ -59,16 +63,16 @@ export function renderConversation(
 			cacheWriteTokens,
 			reasoningTokens,
 		} = conversation.usage;
-		markdown.push(
-			"## Usage Summary",
-			[
-				tokenCount("Input tokens", inputTokens),
-				tokenCount("Output tokens", outputTokens),
-				tokenCount("Cache read tokens", cacheReadTokens),
-				tokenCount("Cache write tokens", cacheWriteTokens),
-				tokenCount("Reasoning tokens", reasoningTokens),
-			].join("\n"),
-		);
+		const summary = [
+			tokenCount("Input tokens", inputTokens),
+			tokenCount("Output tokens", outputTokens),
+			tokenCount("Cache read tokens", cacheReadTokens),
+			tokenCount("Cache write tokens", cacheWriteTokens),
+			tokenCount("Reasoning tokens", reasoningTokens),
+		];
+		if (conversation.estimatedCost)
+			summary.push(formatCost(conversation.estimatedCost));
+		markdown.push("## Usage Summary", summary.join("\n"));
 	}
 
 	if (conversation.warnings?.length) {
@@ -152,6 +156,21 @@ function formatTimestamp(value: string | undefined): string | undefined {
 
 function tokenCount(label: string, value: number): string {
 	return `- **${label}** ${value.toLocaleString("en-US")}`;
+}
+
+function formatCost({ usd, excludedModels }: AntigravityCost): string {
+	const price =
+		usd === undefined
+			? "Unavailable"
+			: usd.toLocaleString("en-US", {
+					style: "currency",
+					currency: "USD",
+					maximumFractionDigits: usd < 0.01 ? 8 : 2,
+				});
+	const caveat = excludedModels.length
+		? ` — excludes unpriced usage for ${excludedModels.map(inlineText).join(", ")}`
+		: "";
+	return `- **Estimated API cost (USD)** ${price}${caveat}`;
 }
 
 function inlineText(value: string): string {

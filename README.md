@@ -93,6 +93,9 @@ and creation date, and include subagent summaries in the parent transcript when
 the parent is also selected. Markdown includes stored timestamps, model names,
 token usage, reasoning, and local attachment references when available. Markdown
 keeps usable steps around malformed records and reports warnings.
+Gemini 4 Neon and Hydrogen cost estimates use the Google API rates from
+[Models.dev](https://models.dev/providers/google/). Antigravity subscription
+billing is separate.
 
 Use `--skip-tool-outputs` with any Markdown command to omit tool results while
 keeping tool calls and their inputs. For example:

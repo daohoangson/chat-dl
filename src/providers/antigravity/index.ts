@@ -17,6 +17,7 @@ import {
 	type AntigravityWarning,
 	conversationSchema,
 } from "./models";
+import { type AntigravityRequestUsage, estimateCost } from "./pricing";
 import { ProtoMessage } from "./protobuf";
 import { addUsage, readStep, readTimestamp, readUsage } from "./steps";
 
@@ -103,20 +104,26 @@ export function readSessionMetadata(path: string): SessionMetadata {
 	return metadata;
 }
 
-function readModelNames(db: DatabaseSync): Map<string, string> {
-	const names = new Map<string, string>();
-	if (!hasTable(db, "gen_metadata")) return names;
+interface GenerationModel {
+	id: string | undefined;
+	name: string;
+}
+
+function readModels(db: DatabaseSync): Map<string, GenerationModel> {
+	const models = new Map<string, GenerationModel>();
+	if (!hasTable(db, "gen_metadata")) return models;
 	const rows = db
 		.prepare("SELECT data FROM gen_metadata ORDER BY idx")
 		.iterate() as Iterable<{ data: unknown }>;
 	for (const { data } of rows) {
 		if (!(data instanceof Uint8Array)) continue;
 		const model = new ProtoMessage(data).message(1);
-		const id = model?.message(4)?.text(7);
-		const name = model?.text(21) || model?.text(22) || model?.text(19);
-		if (id && name) names.set(id, name);
+		const messageId = model?.message(4)?.text(7);
+		const id = model?.text(19);
+		const name = model?.text(21) || model?.text(22) || id;
+		if (messageId && name) models.set(messageId, { id, name });
 	}
-	return names;
+	return models;
 }
 
 function recordIssue(
@@ -136,7 +143,7 @@ interface SessionData {
 	metadata: SessionMetadata;
 	initialPrompt?: string | undefined;
 	steps: AntigravityStep[];
-	usage: Map<string, AntigravityUsage>;
+	usage: Map<string, AntigravityRequestUsage>;
 }
 
 function readOne(path: string, warnings?: AntigravityWarning[]): SessionData {
@@ -144,7 +151,7 @@ function readOne(path: string, warnings?: AntigravityWarning[]): SessionData {
 	const { id: sessionId } = metadata;
 	const db = openReadOnly(path);
 	const steps: AntigravityStep[] = [];
-	const usage = new Map<string, AntigravityUsage>();
+	const usage = new Map<string, AntigravityRequestUsage>();
 	let initialPrompt: string | undefined;
 	try {
 		db.exec("BEGIN");
@@ -156,9 +163,9 @@ function readOne(path: string, warnings?: AntigravityWarning[]): SessionData {
 				message: "Could not decode session metadata",
 			});
 		}
-		let modelNames = new Map<string, string>();
+		let models = new Map<string, GenerationModel>();
 		try {
-			modelNames = readModelNames(db);
+			models = readModels(db);
 		} catch {
 			recordIssue(warnings, {
 				sessionId,
@@ -187,8 +194,9 @@ function readOne(path: string, warnings?: AntigravityWarning[]): SessionData {
 				const messageId = modelUsage?.text(7);
 				const modelInfo =
 					step_type === 15 ? stepMetadata?.message(24) : undefined;
+				const generationModel = messageId ? models.get(messageId) : undefined;
 				const model =
-					(messageId ? modelNames.get(messageId) : undefined) ??
+					generationModel?.name ??
 					(modelInfo?.text(20) || modelInfo?.text(8) || modelInfo?.text(12));
 				for (const entry of readStep(
 					index,
@@ -200,7 +208,13 @@ function readOne(path: string, warnings?: AntigravityWarning[]): SessionData {
 				))
 					steps.push(entry);
 				const counts = readUsage(modelUsage);
-				if (counts) usage.set(messageId || `${sessionId}:${index}`, counts);
+				if (counts) {
+					usage.set(messageId || `${sessionId}:${index}`, {
+						stats: counts,
+						modelName: model,
+						modelId: generationModel?.id,
+					});
+				}
 			} catch (error) {
 				recordIssue(warnings, {
 					sessionId,
@@ -261,7 +275,7 @@ function readConversation(
 		}
 	}
 	let usage: AntigravityUsage | undefined;
-	for (const stats of root.usage.values()) {
+	for (const { stats } of root.usage.values()) {
 		if (usage) addUsage(usage, stats);
 		else usage = { ...stats };
 	}
@@ -269,6 +283,7 @@ function readConversation(
 		...root.metadata,
 		steps: root.steps,
 		usage,
+		estimatedCost: estimateCost(root.usage.values()),
 		children: children.length ? children : undefined,
 		warnings: warnings?.length ? warnings : undefined,
 	};
