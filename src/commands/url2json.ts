@@ -18,8 +18,12 @@ async function handler(args: Url2jsonArgs) {
 		: await downloadJsonFromUrl(args.url, {
 				existingChrome: args.existingChrome,
 			});
-	const outputPath = args.output === "-" ? process.stdout.fd : args.output;
-	writeFileSync(outputPath, JSON.stringify(json));
+	const output = JSON.stringify(json);
+	if (args.output === "-") {
+		process.stdout.write(output);
+	} else {
+		writeFileSync(args.output, output);
+	}
 }
 
 export const url2json: CommandModule<unknown, Url2jsonArgs> = {
@@ -30,7 +34,7 @@ export const url2json: CommandModule<unknown, Url2jsonArgs> = {
 			.positional("url", {
 				type: "string",
 				description:
-					"URL or local session file (e.g. .jsonl under ~/.claude/projects, ~/.codex/sessions, or ~/.kiro/sessions)",
+					"URL or local session file (Claude Code, Codex CLI, and Kiro .jsonl or Antigravity .db)",
 				demandOption: true,
 			})
 			.option("output", {

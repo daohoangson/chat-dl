@@ -66,14 +66,23 @@ function collectCandidates(
 			skipped++;
 			continue;
 		}
-		if (shouldSkipSubagentPath(inputPath, discoveryContext)) {
+		if (
+			provider === "codex-cli" &&
+			shouldSkipSubagentPath(inputPath, discoveryContext)
+		) {
 			continue;
 		}
 
+		const fileMtime = statSync(inputPath).mtimeMs;
+		// A conversation with pending SQLite writes can be newer than its main file.
+		const wal =
+			provider === "antigravity"
+				? statSync(`${inputPath}-wal`, { throwIfNoEntry: false })
+				: undefined;
 		candidates.push({
 			path: inputPath,
 			provider,
-			mtimeMs: statSync(inputPath).mtimeMs,
+			mtimeMs: wal?.size ? Math.max(fileMtime, wal.mtimeMs) : fileMtime,
 		});
 	}
 
@@ -219,7 +228,8 @@ export const dir2md: CommandModule<unknown, Dir2mdArgs> = {
 			})
 			.positional("input", {
 				type: "string",
-				description: "Input directory containing chat files (e.g., .jsonl)",
+				description:
+					"Input directory containing chat files (e.g., .jsonl or Antigravity .db)",
 				demandOption: true,
 			})
 			.option("output", {

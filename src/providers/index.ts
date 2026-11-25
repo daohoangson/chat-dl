@@ -3,11 +3,13 @@ import {
 	type CacheValue,
 	getProviderByPath as getProviderByLocation,
 	getProviderByUrl,
+	hasAntigravitySessionFilename,
 	isLocalPath,
 	type Provider,
 	parseSchemaOrThrow,
 } from "../common";
 import type { ProtectText } from "../common/secrets";
+import * as antigravity from "./antigravity";
 import * as chatgpt from "./chatgpt";
 import * as claude from "./claude";
 import * as claudeCode from "./claude-code";
@@ -50,13 +52,17 @@ function detectProviderByContent(path: string): Provider | undefined {
 	return undefined;
 }
 
-// Path-based detection first (cheap, no I/O); falls back to sniffing the
-// file's own first line only for .jsonl files that didn't match a known
-// provider directory, so a relocated/copied session file still resolves
-// correctly without opening every unrelated file in a directory walk.
+// Check known directories first. A copied session can still be recognized by
+// its first JSONL line or, for a UUID-named database, its SQLite schema.
 export function getProviderByPath(path: string): Provider | undefined {
 	const byLocation = getProviderByLocation(path);
 	if (byLocation) return byLocation;
+	if (
+		hasAntigravitySessionFilename(path) &&
+		antigravity.isSessionDatabase(path)
+	) {
+		return "antigravity";
+	}
 	if (!path.endsWith(".jsonl")) return undefined;
 	return detectProviderByContent(path);
 }
@@ -90,6 +96,8 @@ export async function downloadJsonFromUrl(
 export function parseJsonFromPath(path: string) {
 	const provider = getProviderByPath(path);
 	switch (provider) {
+		case "antigravity":
+			return { provider, json: antigravity.parseJsonFromPath(path) };
 		case "claude-code": {
 			const lines = claudeCode.parseJsonlFromPath(path);
 			return { provider, json: lines };
@@ -115,6 +123,7 @@ export function renderMarkdownFromJson(
 	const parsed: { provider: Provider; json: unknown } = parseSchemaOrThrow(
 		v.object({
 			provider: v.picklist([
+				"antigravity",
 				"chatgpt",
 				"claude",
 				"claude-code",
@@ -130,6 +139,8 @@ export function renderMarkdownFromJson(
 
 	const { provider, json } = parsed;
 	switch (provider) {
+		case "antigravity":
+			return antigravity.renderMarkdownFromJson(json, protect, skipToolOutputs);
 		case "chatgpt":
 			return chatgpt.renderMarkdownFromJson(json, protect, skipToolOutputs);
 		case "claude":
@@ -186,6 +197,8 @@ export function renderMarkdownFromPath(
 ) {
 	const provider = getProviderByPath(path);
 	switch (provider) {
+		case "antigravity":
+			return antigravity.renderMarkdownFromPath(path, protect, skipToolOutputs);
 		case "claude-code":
 			return claudeCode.renderMarkdownFromPath(
 				path,

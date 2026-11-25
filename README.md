@@ -15,7 +15,8 @@ A command-line tool to download and convert AI chat conversations to markdown fo
 
 Gemini accepts both the `share.gemini.google` short link and the
 `gemini.google.com/share/<id>` link it redirects to.
-Local transcripts are supported for Claude Code, Codex CLI, Kiro, and OpenCode.
+Local transcripts are supported for Antigravity, Claude Code, Codex CLI, Kiro,
+and OpenCode.
 
 ## Usage
 
@@ -61,6 +62,12 @@ npx chat-dl dir2md ~/.codex/sessions --output ./codex-transcripts
 # Convert local Kiro IDE session transcripts
 npx chat-dl dir2md ~/.kiro/sessions --output ./kiro-transcripts
 
+# Convert local Antigravity session databases
+npx chat-dl dir2md ~/.gemini/antigravity/conversations --output ./antigravity-transcripts
+
+# Convert one Antigravity session (replace <uuid> with the session ID)
+npx chat-dl url2md "$HOME/.gemini/antigravity/conversations/<uuid>.db"
+
 # Export every top-level OpenCode session (grouped as <sanitized-full-path>/<YYYY-MM-DD>/<session-id>.md)
 npx chat-dl opencode2md --output ./opencode-transcripts
 
@@ -76,6 +83,9 @@ invalid records and includes warnings when records are omitted or text is
 recovered. It fails if no conversation can be recovered. `url2json` validates
 JSONL records strictly. Bulk exports continue after individual failures and
 return a nonzero exit status if any export fails.
+
+Antigravity export supports SQLite conversation files (`.db`). Legacy `.pb`
+sessions are skipped by directory export.
 
 Use `--skip-tool-outputs` with any Markdown command to omit tool results while
 keeping tool calls and their inputs. For example:

@@ -36,9 +36,11 @@ function handler(args: Json2mdArgs) {
 		);
 		void (redactor ? redactor.finish(rendered) : Promise.resolve(rendered))
 			.then((markdown) => {
-				const outputPath =
-					args.output === "-" ? process.stdout.fd : args.output;
-				writeFileSync(outputPath, markdown);
+				if (args.output === "-") {
+					process.stdout.write(markdown);
+				} else {
+					writeFileSync(args.output, markdown);
+				}
 			})
 			.catch((error: unknown) => {
 				console.error(error);

@@ -1,4 +1,5 @@
 export type Provider =
+	| "antigravity"
 	| "grok"
 	| "chatgpt"
 	| "claude"
@@ -6,6 +7,10 @@ export type Provider =
 	| "codex-cli"
 	| "kiro"
 	| "gemini";
+
+export function hasAntigravitySessionFilename(path: string): boolean {
+	return /(?:^|[\\/])[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.db$/i.test(path);
+}
 
 export function getProviderByUrl(url: string): Provider | undefined {
 	const { hostname, pathname } = new URL(url);
@@ -42,6 +47,14 @@ export function getProviderByUrl(url: string): Provider | undefined {
 }
 
 export function getProviderByPath(path: string): Provider | undefined {
+	if (
+		/(?:^|[\\/])\.gemini[\\/]antigravity[\\/]conversations[\\/][^\\/]+$/.test(
+			path,
+		) &&
+		hasAntigravitySessionFilename(path)
+	) {
+		return "antigravity";
+	}
 	if (
 		path.endsWith("messages.jsonl") &&
 		(path.includes("/.kiro/sessions/") || path.includes("\\.kiro\\sessions\\"))

@@ -61,7 +61,7 @@ export const url2md: CommandModule<unknown, Url2mdArgs> = {
 			.positional("url", {
 				type: "string",
 				description:
-					"URL or local session file (e.g. .jsonl under ~/.claude/projects, ~/.codex/sessions, or ~/.kiro/sessions)",
+					"URL or local session file (Claude Code, Codex CLI, and Kiro .jsonl or Antigravity .db)",
 				demandOption: true,
 			})
 			.option("output", {
