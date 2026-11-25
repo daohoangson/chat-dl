@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { CommandModule } from "yargs";
 import type { Provider } from "../common";
 import { SecretRedactor } from "../common/secrets";
@@ -11,6 +12,7 @@ import {
 	shouldSkipSubagentDirectory,
 	shouldSkipSubagentPath,
 } from "../providers";
+import { readSessionMetadata } from "../providers/antigravity";
 
 interface Dir2mdArgs {
 	input: string;
@@ -28,6 +30,7 @@ interface CandidateFile {
 	path: string;
 	provider: Provider;
 	mtimeMs: number;
+	antigravity: ReturnType<typeof readSessionMetadata> | undefined;
 }
 
 interface CollectResult {
@@ -37,7 +40,6 @@ interface CollectResult {
 
 function collectCandidates(
 	inputDir: string,
-	baseInputDir: string,
 	discoveryContext: SessionDiscoveryContext,
 ): CollectResult {
 	const entries = readdirSync(inputDir, { withFileTypes: true });
@@ -51,11 +53,7 @@ function collectCandidates(
 			if (shouldSkipSubagentDirectory(entry.name)) {
 				continue;
 			}
-			const subResult = collectCandidates(
-				inputPath,
-				baseInputDir,
-				discoveryContext,
-			);
+			const subResult = collectCandidates(inputPath, discoveryContext);
 			candidates.push(...subResult.candidates);
 			skipped += subResult.skipped;
 			continue;
@@ -74,6 +72,10 @@ function collectCandidates(
 		}
 
 		const fileMtime = statSync(inputPath).mtimeMs;
+		const antigravity =
+			provider === "antigravity" ? readSessionMetadata(inputPath) : undefined;
+		const sessionMtime =
+			toMilliseconds(antigravity?.lastModifiedTime) ?? fileMtime;
 		// A conversation with pending SQLite writes can be newer than its main file.
 		const wal =
 			provider === "antigravity"
@@ -82,7 +84,8 @@ function collectCandidates(
 		candidates.push({
 			path: inputPath,
 			provider,
-			mtimeMs: wal?.size ? Math.max(fileMtime, wal.mtimeMs) : fileMtime,
+			mtimeMs: wal?.size ? Math.max(sessionMtime, wal.mtimeMs) : sessionMtime,
+			antigravity,
 		});
 	}
 
@@ -101,6 +104,76 @@ function parseDateBoundary(
 	return parsed.getTime();
 }
 
+function toMilliseconds(date: string | undefined): number | undefined {
+	if (!date) return undefined;
+	const millis = Date.parse(date);
+	return Number.isFinite(millis) ? millis : undefined;
+}
+
+function workspacePath(uri: string): string {
+	try {
+		return fileURLToPath(uri, { windows: false });
+	} catch {
+		return uri;
+	}
+}
+
+function matchesCandidate(
+	candidate: CandidateFile,
+	substring: string,
+): boolean {
+	if (candidate.path.toLowerCase().includes(substring)) return true;
+	const session = candidate.antigravity;
+	if (!session) return false;
+	return (
+		session.title?.toLowerCase().includes(substring) === true ||
+		session.workspaceUris?.some(
+			(uri) =>
+				uri.toLowerCase().includes(substring) ||
+				workspacePath(uri).toLowerCase().includes(substring),
+		) === true
+	);
+}
+
+function antigravityKey(path: string, id: string): string {
+	return `${dirname(path)}\0${id.toLowerCase()}`;
+}
+
+function topLevelCandidates(
+	candidates: CandidateFile[],
+	matched: CandidateFile[],
+): CandidateFile[] {
+	const antigravitySessions = new Map<string, CandidateFile>();
+	for (const candidate of candidates) {
+		if (candidate.antigravity) {
+			antigravitySessions.set(
+				antigravityKey(candidate.path, candidate.antigravity.id),
+				candidate,
+			);
+		}
+	}
+	const matches = new Set(matched);
+	// Selected ancestors render descendants even when an intervening session
+	// falls outside the filter. Keep independently selected children reachable.
+	return matched.filter((candidate) => {
+		const session = candidate.antigravity;
+		if (!session?.parentId) return true;
+		let parentId: string | undefined = session.parentId;
+		const seen = new Set([antigravityKey(candidate.path, session.id)]);
+		let hasSelectedParent = false;
+		while (parentId) {
+			const parentKey = antigravityKey(candidate.path, parentId);
+			if (seen.has(parentKey)) return true;
+			const parent = antigravitySessions.get(parentKey);
+			if (!parent) break;
+			seen.add(parentKey);
+			hasSelectedParent ||= matches.has(parent);
+			parentId = parent.antigravity?.parentId;
+		}
+		return !hasSelectedParent;
+	});
+}
+
 function filterCandidates(
 	candidates: CandidateFile[],
 	args: Dir2mdArgs,
@@ -115,13 +188,14 @@ function filterCandidates(
 	// Most recently modified first, so --limit keeps the latest sessions.
 	const sorted = [...candidates].sort((a, b) => b.mtimeMs - a.mtimeMs);
 
-	const selected = sorted.filter((candidate) => {
+	const matched = sorted.filter((candidate) => {
 		if (sinceMs !== null && candidate.mtimeMs < sinceMs) return false;
 		if (untilMs !== null && candidate.mtimeMs > untilMs) return false;
 		if (providers && !providers.has(candidate.provider)) return false;
-		if (match && !candidate.path.toLowerCase().includes(match)) return false;
+		if (match && !matchesCandidate(candidate, match)) return false;
 		return true;
 	});
+	const selected = topLevelCandidates(candidates, matched);
 
 	const limited =
 		args.limit !== undefined ? selected.slice(0, args.limit) : selected;
@@ -130,6 +204,33 @@ function filterCandidates(
 		selected: limited,
 		filtered: candidates.length - limited.length,
 	};
+}
+
+function candidateOutputPath(
+	candidate: CandidateFile,
+	relativePath: string,
+): string {
+	const outputName = `${basename(relativePath, extname(relativePath))}.md`;
+	const sourceDir = dirname(relativePath);
+	const session = candidate.antigravity;
+	if (!session) return join(sourceDir, outputName);
+
+	const workspaceUri = session.workspaceUris?.find((uri) => uri.trim());
+	const workspace = workspaceUri
+		? workspacePath(workspaceUri)
+				.replace(/^[\\/]+/, "")
+				.replace(/[<>:"/\\|?*\p{Cc}]/gu, "-")
+				.replace(/\s+/g, " ")
+				.trim()
+				.slice(0, 80)
+				.replace(/[. ]+$/, "")
+		: "";
+	const createdAt = toMilliseconds(session.createdAt);
+	const date =
+		createdAt === undefined
+			? "unknown-date"
+			: new Date(createdAt).toISOString().slice(0, 10);
+	return join(sourceDir, workspace || "unknown-workspace", date, outputName);
 }
 
 async function renderCandidate(
@@ -152,16 +253,14 @@ async function renderCandidate(
 		);
 		const markdown = redactor ? await redactor.finish(rendered) : rendered;
 
-		// Maintain relative path structure
-		const relativeDir = dirname(relativePath);
-		const outputName = `${basename(candidate.path, extname(candidate.path))}.md`;
-		const outputPath = join(outputDir, relativeDir, outputName);
+		const outputRelativePath = candidateOutputPath(candidate, relativePath);
+		const outputPath = join(outputDir, outputRelativePath);
 
 		// Ensure output subdirectory exists
 		mkdirSync(dirname(outputPath), { recursive: true });
 
 		writeFileSync(outputPath, markdown);
-		console.log(`✓ ${relativePath} → ${join(relativeDir, outputName)}`);
+		console.log(`✓ ${relativePath} → ${outputRelativePath}`);
 		return true;
 	} catch (error) {
 		console.error(
@@ -178,11 +277,7 @@ async function handler(args: Dir2mdArgs) {
 	mkdirSync(output, { recursive: true });
 
 	const discoveryContext = createCodexSessionDiscoveryContext();
-	const { candidates, skipped } = collectCandidates(
-		input,
-		input,
-		discoveryContext,
-	);
+	const { candidates, skipped } = collectCandidates(input, discoveryContext);
 	const { selected, filtered } = filterCandidates(candidates, args);
 
 	let processed = 0;
@@ -241,12 +336,12 @@ export const dir2md: CommandModule<unknown, Dir2mdArgs> = {
 			.option("since", {
 				type: "string",
 				description:
-					"Only include files modified at/after this date (parsed by Date(), e.g. 2026-08-01)",
+					"Only include sessions modified at/after this date (e.g. 2026-08-01)",
 			})
 			.option("until", {
 				type: "string",
 				description:
-					"Only include files modified at/before this date (parsed by Date(), e.g. 2026-08-15)",
+					"Only include sessions modified at/before this date (e.g. 2026-08-15)",
 			})
 			.option("provider", {
 				type: "string",
@@ -257,7 +352,7 @@ export const dir2md: CommandModule<unknown, Dir2mdArgs> = {
 			.option("match", {
 				type: "string",
 				description:
-					"Only include files whose path contains this substring (case-insensitive)",
+					"Match path, Antigravity title, or Antigravity workspace (case-insensitive)",
 			})
 			.option("limit", {
 				type: "number",

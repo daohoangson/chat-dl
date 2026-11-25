@@ -65,6 +65,9 @@ npx chat-dl dir2md ~/.kiro/sessions --output ./kiro-transcripts
 # Convert local Antigravity session databases
 npx chat-dl dir2md ~/.gemini/antigravity/conversations --output ./antigravity-transcripts
 
+# Find sessions by workspace or title
+npx chat-dl dir2md ~/.gemini/antigravity/conversations --match my-workspace --output ./antigravity-transcripts
+
 # Convert one Antigravity session (replace <uuid> with the session ID)
 npx chat-dl url2md "$HOME/.gemini/antigravity/conversations/<uuid>.db"
 
@@ -85,7 +88,11 @@ JSONL records strictly. Bulk exports continue after individual failures and
 return a nonzero exit status if any export fails.
 
 Antigravity export supports SQLite conversation files (`.db`). Legacy `.pb`
-sessions are skipped by directory export.
+sessions are skipped by directory export. Bulk exports group sessions by workspace
+and creation date, and include subagent summaries in the parent transcript when
+the parent is also selected. Markdown includes stored timestamps, model names,
+token usage, reasoning, and local attachment references when available. Markdown
+keeps usable steps around malformed records and reports warnings.
 
 Use `--skip-tool-outputs` with any Markdown command to omit tool results while
 keeping tool calls and their inputs. For example:

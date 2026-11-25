@@ -45,6 +45,10 @@ function field(number: number, value: string | Buffer): Buffer {
 	return Buffer.concat([varint(number * 8 + 2), varint(bytes.length), bytes]);
 }
 
+function numberField(number: number, value: number): Buffer {
+	return Buffer.concat([varint(number * 8), varint(value)]);
+}
+
 test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL rows", (t) => {
 	const root = mkdtempSync(join(tmpdir(), "chat-dl-antigravity-"));
 	const inputDir = join(root, ".gemini", "antigravity", "conversations");
@@ -91,6 +95,7 @@ test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL row
 			permissions BLOB, task_details BLOB, render_info BLOB,
 			step_payload BLOB, step_format INTEGER NOT NULL DEFAULT 0
 		);
+		CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
 	`);
 	database
 		.prepare("INSERT INTO trajectory_meta VALUES (?, ?, 1, 1)")
@@ -108,18 +113,73 @@ test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL row
 		field(2, "run_command"),
 		field(3, JSON.stringify({ command: "echo synthetic-input" })),
 	]);
-	insert.run(5, 15, field(20, field(8, answer)));
+	const date = new Date("2026-01-01T00:00:00Z");
+	const timestamp = field(1, numberField(1, date.getTime() / 1_000));
+	const usage = Buffer.concat([
+		numberField(2, 120),
+		numberField(3, 54),
+		numberField(5, 10),
+		field(7, "message-1"),
+		numberField(9, 4),
+	]);
+	database
+		.prepare("INSERT INTO gen_metadata VALUES (0, ?)")
+		.run(
+			field(1, Buffer.concat([field(4, usage), field(21, "Synthetic Model")])),
+		);
+	insert.run(
+		5,
+		15,
+		Buffer.concat([
+			field(5, Buffer.concat([timestamp, field(9, usage)])),
+			field(
+				20,
+				Buffer.concat([
+					field(8, answer),
+					field(3, "Check the synthetic records."),
+				]),
+			),
+		]),
+	);
 	insert.run(
 		4,
 		132,
 		Buffer.concat([
 			field(5, field(4, tool)),
-			field(140, field(2, field(1, `synthetic-output ${outputSecret}`))),
+			field(
+				140,
+				field(
+					2,
+					Buffer.concat([
+						field(1, `synthetic-output ${outputSecret}`),
+						field(7, "file:///synthetic-output.txt"),
+					]),
+				),
+			),
 		]),
 	);
 	insert.run(3, 15, field(20, field(7, tool)));
 	insert.run(2, 14, field(19, field(2, `Authorization: Bearer ${userSecret}`)));
-	insert.run(1, 14, field(19, field(3, field(1, prompt))));
+	insert.run(
+		1,
+		14,
+		Buffer.concat([
+			field(5, timestamp),
+			field(
+				19,
+				Buffer.concat([
+					field(3, field(1, prompt)),
+					field(
+						9,
+						Buffer.concat([
+							field(1, "image/jpeg"),
+							field(9, "synthetic-image.jpg"),
+						]),
+					),
+				]),
+			),
+		]),
+	);
 	assert.ok(statSync(`${input}-wal`).size > 0);
 	writeFileSync(join(inputDir, `${id}.pb`), "legacy data");
 
@@ -131,6 +191,13 @@ test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL row
 	assert.equal(envelope.json.id, id);
 	assert.equal(envelope.json.title, "Synthetic Antigravity session");
 	assert.deepEqual(envelope.json.workspaceUris, ["file:///workspace"]);
+	assert.deepEqual(envelope.json.usage, {
+		inputTokens: 120,
+		outputTokens: 54,
+		cacheWriteTokens: 0,
+		cacheReadTokens: 10,
+		reasoningTokens: 4,
+	});
 	assert.ok(exported.includes(userSecret) && exported.includes(outputSecret));
 
 	const directMarkdown = runCli("url2md", input);
@@ -143,6 +210,13 @@ test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL row
 		!directMarkdown.includes(userSecret) &&
 			!directMarkdown.includes(outputSecret),
 	);
+	assert.match(directMarkdown, /\*\*Created\*\* 2026-01-01 00:00:00 UTC/);
+	assert.match(directMarkdown, /## Human — 2026-01-01 00:00:00 UTC/);
+	assert.match(directMarkdown, /## Assistant \(Synthetic Model\)/);
+	assert.match(directMarkdown, /<summary>Reasoning \(Synthetic Model\)/);
+	assert.match(directMarkdown, /synthetic-image\.jpg/);
+	assert.match(directMarkdown, /Full tool output.*synthetic-output\.txt/);
+	assert.match(directMarkdown, /\*\*Reasoning tokens\*\* 4/);
 
 	const oldDate = new Date("2000-01-01");
 	utimesSync(input, oldDate, oldDate);
@@ -158,17 +232,36 @@ test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL row
 		"-o",
 		output,
 	);
-	assert.deepEqual(readdirSync(output), [`${id}.md`]);
-	const bulkMarkdown = readFileSync(join(output, `${id}.md`), "utf8");
+	const datedOutput = join(output, "workspace", "2026-01-01");
+	assert.deepEqual(readdirSync(datedOutput), [`${id}.md`]);
+	const bulkMarkdown = readFileSync(join(datedOutput, `${id}.md`), "utf8");
 	assert.ok(bulkMarkdown.includes(userSecret));
 	assert.match(bulkMarkdown, /synthetic-input/);
 	assert.doesNotMatch(bulkMarkdown, /synthetic-output/);
+	assert.match(bulkMarkdown, /synthetic-image\.jpg/);
 
 	database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
 	const copied = join(root, `${id}.db`);
 	copyFileSync(input, copied);
 	assert.equal(
 		runCli("url2md", copied),
-		directMarkdown.replace("Synthetic Antigravity session\n\n", ""),
+		directMarkdown
+			.replace("Synthetic Antigravity session\n\n", "")
+			.replace("\n- **Last modified** 2026-01-01 00:00:00 UTC", ""),
 	);
+
+	insert.run(0, 14, Buffer.from([255]));
+	insert.run(6, 999, Buffer.from([8, 1]));
+	const recovered = runCli("url2md", input);
+	assert.match(recovered, /Inspect the synthetic fixture/);
+	assert.match(recovered, /## Conversion warnings/);
+	assert.match(recovered, /step 0 — Invalid protobuf varint/);
+	assert.match(recovered, /step 6 — Unsupported step type 999/);
+	const invalidJson = spawnSync(process.execPath, [...cli, "url2json", input], {
+		cwd: join(__dirname, ".."),
+		encoding: "utf8",
+	});
+	assert.equal(invalidJson.status, 1);
+	assert.equal(invalidJson.stdout, "");
+	assert.match(invalidJson.stderr, /step 0: Invalid protobuf varint/);
 });
