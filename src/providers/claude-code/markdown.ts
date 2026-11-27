@@ -38,15 +38,19 @@ interface UsageStats {
 	cacheReadTokens: number;
 }
 
-interface PricingInfo {
-	modelLabel: string;
+interface TokenRates {
 	input: number;
 	output: number;
 	cacheWrite5m: number;
 	cacheWrite1h: number;
 	cacheRead: number;
+}
+
+interface PricingInfo extends TokenRates {
+	modelLabel: string;
 	fastInput?: number;
 	fastOutput?: number;
+	longContext?: TokenRates & { threshold: number };
 }
 
 interface RenderContext {
@@ -854,42 +858,48 @@ function accumulateUsage(target: UsageStats, usage: Usage): void {
 }
 
 function calculateUsageCost(usage: Usage, pricing: PricingInfo): number {
+	const input = usage.input_tokens ?? 0;
+	const cacheRead = usage.cache_read_input_tokens ?? 0;
 	const cacheWrite5m = usage.cache_creation?.ephemeral_5m_input_tokens ?? 0;
 	const cacheWrite1h = usage.cache_creation?.ephemeral_1h_input_tokens ?? 0;
 	const unclassifiedCacheWrite = Math.max(
 		(usage.cache_creation_input_tokens ?? 0) - cacheWrite5m - cacheWrite1h,
 		0,
 	);
+	const promptTokens =
+		input + cacheRead + cacheWrite5m + cacheWrite1h + unclassifiedCacheWrite;
+	const rates =
+		pricing.longContext && promptTokens > pricing.longContext.threshold
+			? pricing.longContext
+			: pricing;
 	const isFast =
 		usage.speed === "fast" &&
 		pricing.fastInput !== undefined &&
 		pricing.fastOutput !== undefined;
-	const inputRate = isFast
-		? (pricing.fastInput ?? pricing.input)
-		: pricing.input;
+	const inputRate = isFast ? (pricing.fastInput ?? rates.input) : rates.input;
 	const outputRate = isFast
-		? (pricing.fastOutput ?? pricing.output)
-		: pricing.output;
+		? (pricing.fastOutput ?? rates.output)
+		: rates.output;
 	// Cache multipliers stack on top of the fast rate; derive them from the
 	// model's standard ratios since some models (e.g. Opus 5.5 at 0.05x) don't
 	// use the usual 0.1x cache-read multiplier.
 	const cacheWrite5mRate = isFast
-		? inputRate * (pricing.cacheWrite5m / pricing.input)
-		: pricing.cacheWrite5m;
+		? inputRate * (rates.cacheWrite5m / rates.input)
+		: rates.cacheWrite5m;
 	const cacheWrite1hRate = isFast
-		? inputRate * (pricing.cacheWrite1h / pricing.input)
-		: pricing.cacheWrite1h;
+		? inputRate * (rates.cacheWrite1h / rates.input)
+		: rates.cacheWrite1h;
 	const cacheReadRate = isFast
-		? inputRate * (pricing.cacheRead / pricing.input)
-		: pricing.cacheRead;
+		? inputRate * (rates.cacheRead / rates.input)
+		: rates.cacheRead;
 	const geographyMultiplier = usage.inference_geo === "us" ? 1.1 : 1;
 
 	return (
-		(((usage.input_tokens ?? 0) * inputRate +
+		((input * inputRate +
 			(usage.output_tokens ?? 0) * outputRate +
 			(cacheWrite5m + unclassifiedCacheWrite) * cacheWrite5mRate +
 			cacheWrite1h * cacheWrite1hRate +
-			(usage.cache_read_input_tokens ?? 0) * cacheReadRate) *
+			cacheRead * cacheReadRate) *
 			geographyMultiplier) /
 		1_000_000
 	);
@@ -915,6 +925,32 @@ const PRICING = {
 		cacheWrite5m: 12.5,
 		cacheWrite1h: 20,
 		cacheRead: 0.25,
+	},
+	fableAndMythos52: {
+		modelLabel: "claude-fable/mythos-5.2",
+		input: 8,
+		output: 40,
+		cacheWrite5m: 10,
+		cacheWrite1h: 16,
+		cacheRead: 0.2,
+		fastInput: 16,
+		fastOutput: 80,
+	},
+	haiku55: {
+		modelLabel: "claude-haiku-5.5",
+		input: 0.1,
+		output: 0.5,
+		cacheWrite5m: 0.125,
+		cacheWrite1h: 0.2,
+		cacheRead: 0.01,
+		longContext: {
+			threshold: 100_000,
+			input: 0.5,
+			output: 2.5,
+			cacheWrite5m: 0.625,
+			cacheWrite1h: 1,
+			cacheRead: 0.05,
+		},
 	},
 	haiku45: {
 		modelLabel: "claude-haiku-4.5",
@@ -944,15 +980,14 @@ const PRICING = {
 		cacheRead: 0.2,
 	},
 	// Added 2026-10-02 from the official Claude Sonnet 5.5 model page. The
-	// rates match Sonnet 5, but this stays separate so a future Sonnet 5 price
-	// change cannot silently alter Sonnet 5.5 estimates.
+	// cache-hit multiplier is 0.05x, half of Sonnet 5's.
 	sonnet55: {
 		modelLabel: "claude-sonnet-5.5",
 		input: 2,
 		output: 10,
 		cacheWrite5m: 2.5,
 		cacheWrite1h: 4,
-		cacheRead: 0.2,
+		cacheRead: 0.1,
 	},
 	sonnet4Through46: {
 		modelLabel: "claude-sonnet-4/4.5/4.6",
@@ -1079,6 +1114,9 @@ function renderUsageSummary(ctx: RenderContext): void {
 function getPricing(model: string | null): PricingInfo | null {
 	if (!model) return null;
 	const normalized = model.toLowerCase();
+	if (/(?:fable|mythos)-5[.-]2\b/.test(normalized)) {
+		return PRICING.fableAndMythos52;
+	}
 	if (
 		normalized.includes("fable-5-1") ||
 		normalized.includes("fable-5.1") ||
@@ -1106,6 +1144,7 @@ function getPricing(model: string | null): PricingInfo | null {
 	}
 	if (normalized.includes("opus-5")) return PRICING.opus5;
 	if (normalized.includes("opus")) return PRICING.opus45Plus;
+	if (/haiku-5[.-]5\b/.test(normalized)) return PRICING.haiku55;
 	if (normalized.includes("haiku-3-5") || normalized.includes("3-5-haiku")) {
 		return PRICING.haiku35;
 	}

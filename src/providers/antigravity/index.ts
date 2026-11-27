@@ -213,6 +213,7 @@ function readOne(path: string, warnings?: AntigravityWarning[]): SessionData {
 						stats: counts,
 						modelName: model,
 						modelId: generationModel?.id,
+						timestamp,
 					});
 				}
 			} catch (error) {

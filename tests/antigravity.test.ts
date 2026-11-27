@@ -79,6 +79,61 @@ test("Antigravity prices mixed requests using separate uncached and cache-read c
 	});
 });
 
+test("Antigravity applies Gemini price changes and context tiers per request", () => {
+	const stats = {
+		inputTokens: 100_000,
+		cacheReadTokens: 100_000,
+		cacheWriteTokens: 0,
+		outputTokens: 10_000,
+		reasoningTokens: 0,
+	};
+	const cases = [
+		{
+			modelId: "gemini-4-carbon-tiered-high",
+			timestamp: "2026-11-30T23:59:59Z",
+			usd: 0.31,
+		},
+		{
+			modelName: "Gemini 4 Argon (Medium)",
+			timestamp: "2026-12-01T00:00:00Z",
+			usd: 0.62,
+		},
+		{
+			modelId: "gemini-3.8-flash",
+			timestamp: "2026-12-31T23:59:59Z",
+			usd: 0.12,
+		},
+		{
+			modelId: "gemini-3.8-flash",
+			timestamp: "2027-01-01T00:00:00Z",
+			usd: 0.24,
+		},
+		{ modelId: "gemini-3.7-flash", usd: 0.12 },
+		{ modelId: "gemini-3.6-flash", usd: 0.12 },
+		{ modelId: "gemini-3.1-pro-preview", usd: 0.34 },
+		{
+			modelName: "Gemini 3.1 Pro (High)",
+			cacheReadTokens: 100_001,
+			usd: 0.6200004,
+		},
+	];
+	for (const { cacheReadTokens, usd, ...request } of cases) {
+		const actual = estimateCost([
+			{
+				...request,
+				stats: {
+					...stats,
+					cacheReadTokens: cacheReadTokens ?? stats.cacheReadTokens,
+				},
+			},
+		])?.usd;
+		assert.ok(
+			actual !== undefined && Math.abs(actual - usd) < 1e-10,
+			JSON.stringify(request),
+		);
+	}
+});
+
 test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL rows", (t) => {
 	const root = mkdtempSync(join(tmpdir(), "chat-dl-antigravity-"));
 	const inputDir = join(root, ".gemini", "antigravity", "conversations");

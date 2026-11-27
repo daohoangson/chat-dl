@@ -717,178 +717,142 @@ function formatNumber(value: number): string {
 	return value.toLocaleString();
 }
 
-function getPricing(model: string | null): PricingInfo | null {
-	if (!model) return null;
-	const normalized = model.toLowerCase();
-	// Shared by every model on the 272K long-context pricing tier introduced
-	// with GPT-5.6 (2x input/cache rates, 1.5x output above the threshold).
-	const longContext272k = {
-		longContextThreshold: 272_000,
-		longContextInputMultiplier: 2,
-		longContextOutputMultiplier: 1.5,
-	};
+const longContext272k = {
+	longContextThreshold: 272_000,
+	longContextInputMultiplier: 2,
+	longContextOutputMultiplier: 1.5,
+};
 
-	// Added 2026-10-02 from the official OpenAI GPT-6.1 Sol model page.
-	if (normalized.startsWith("gpt-6.1-sol")) {
-		return {
-			modelLabel: "gpt-6.1-sol",
+// Standard OpenAI API rates per million tokens. Cache writes use 30-minute
+// retention when present. https://models.dev/providers/openai/
+const modelRates = new Map<string, Omit<PricingInfo, "modelLabel">>([
+	[
+		"gpt-6.2-astra",
+		{
+			input: 8,
+			cacheRead: 0.4,
+			cacheWrite: 10,
+			output: 40,
+			...longContext272k,
+		},
+	],
+	[
+		"gpt-6.2-sol",
+		{
 			input: 2,
 			cacheRead: 0.1,
 			cacheWrite: 2.5,
 			output: 10,
 			...longContext272k,
-		};
-	}
-
-	if (normalized.startsWith("gpt-6-astra")) {
-		return {
-			modelLabel: "gpt-6-astra",
+		},
+	],
+	[
+		"gpt-6.1-terra",
+		{
+			input: 1,
+			cacheRead: 0.05,
+			cacheWrite: 1.25,
+			output: 5,
+			...longContext272k,
+		},
+	],
+	[
+		"gpt-6.1-sol",
+		{
+			input: 2,
+			cacheRead: 0.1,
+			cacheWrite: 2.5,
+			output: 10,
+			...longContext272k,
+		},
+	],
+	[
+		"gpt-6-astra",
+		{
 			input: 10,
 			cacheRead: 1,
 			cacheWrite: 12.5,
 			output: 50,
 			...longContext272k,
-		};
-	}
-
-	// Added 2026-09-24, verified against live OpenAI docs.
-	if (normalized.startsWith("gpt-6-sol")) {
-		return {
-			modelLabel: "gpt-6-sol",
+		},
+	],
+	[
+		"gpt-6-sol",
+		{
 			input: 2,
 			cacheRead: 0.2,
 			cacheWrite: 2.5,
 			output: 10,
 			...longContext272k,
-		};
-	}
-
-	// Added 2026-09-24, verified against live OpenAI docs.
-	if (normalized.startsWith("gpt-6-luna")) {
-		return {
-			modelLabel: "gpt-6-luna",
+		},
+	],
+	[
+		"gpt-6-luna",
+		{
 			input: 0.1,
 			cacheRead: 0.01,
 			cacheWrite: 0.125,
 			output: 0.5,
 			...longContext272k,
-		};
-	}
-
-	if (normalized.startsWith("gpt-5.6-terra")) {
-		// Updated 2026-08-16 for the 2026-07-30 OpenAI price cut.
-		return {
-			modelLabel: "gpt-5.6-terra",
+		},
+	],
+	[
+		"gpt-5.6-sol",
+		{ input: 4, cacheRead: 0.4, cacheWrite: 5, output: 20, ...longContext272k },
+	],
+	[
+		"gpt-5.6-terra",
+		{
 			input: 2,
 			cacheRead: 0.2,
 			cacheWrite: 2.5,
 			output: 12,
 			...longContext272k,
-		};
-	}
-
-	if (normalized.startsWith("gpt-5.6-luna")) {
-		// Updated 2026-08-16 for the 2026-07-30 OpenAI price cut.
-		return {
-			modelLabel: "gpt-5.6-luna",
+		},
+	],
+	[
+		"gpt-5.6-luna",
+		{
 			input: 0.2,
 			cacheRead: 0.02,
 			cacheWrite: 0.25,
 			output: 1.2,
 			...longContext272k,
-		};
-	}
+		},
+	],
+	[
+		"gpt-5.5-pro",
+		{ input: 30, cacheRead: 30, output: 180, ...longContext272k },
+	],
+	["gpt-5.5", { input: 5, cacheRead: 0.5, output: 30, ...longContext272k }],
+	[
+		"gpt-5.4-pro",
+		{ input: 30, cacheRead: 30, output: 180, ...longContext272k },
+	],
+	["gpt-5.4", { input: 2.5, cacheRead: 0.25, output: 15, ...longContext272k }],
+	["gpt-5.4-mini", { input: 0.75, cacheRead: 0.075, output: 4.5 }],
+	["gpt-5.4-nano", { input: 0.2, cacheRead: 0.02, output: 1.25 }],
+	["gpt-5.3-codex", { input: 1.75, cacheRead: 0.175, output: 14 }],
+	["gpt-5.2-pro", { input: 21, cacheRead: 21, output: 168 }],
+	["gpt-5.2-codex", { input: 1.75, cacheRead: 0.175, output: 14 }],
+	["gpt-5.2", { input: 1.75, cacheRead: 0.175, output: 14 }],
+	["gpt-5.1-codex-max", { input: 1.25, cacheRead: 0.125, output: 10 }],
+	["gpt-5.1-codex-mini", { input: 0.25, cacheRead: 0.025, output: 2 }],
+	["gpt-5.1-codex", { input: 1.25, cacheRead: 0.125, output: 10 }],
+	["gpt-5.1", { input: 1.25, cacheRead: 0.125, output: 10 }],
+	["gpt-5-pro", { input: 15, cacheRead: 15, output: 120 }],
+	["gpt-5-codex", { input: 1.25, cacheRead: 0.125, output: 10 }],
+	["gpt-5-mini", { input: 0.25, cacheRead: 0.025, output: 2 }],
+	["gpt-5-nano", { input: 0.05, cacheRead: 0.005, output: 0.4 }],
+	["gpt-5", { input: 1.25, cacheRead: 0.125, output: 10 }],
+]);
 
-	if (normalized === "gpt-5.6" || normalized.startsWith("gpt-5.6-sol")) {
-		// Cut from $5/$30 to $4/$20 (2026-09-05, verified against live OpenAI docs).
-		return {
-			modelLabel: "gpt-5.6-sol",
-			input: 4,
-			cacheRead: 0.4,
-			cacheWrite: 5,
-			output: 20,
-			...longContext272k,
-		};
-	}
-
-	// Previously fell through to the gpt-5 catch-all ($1.25/$10). Only the
-	// published gpt-5.5 / gpt-5.5-pro IDs are priced; unlisted variants (e.g.
-	// gpt-5.5-luna) stay unpriced rather than borrowing a wrong rate.
-	if (normalized.startsWith("gpt-5.5-pro")) {
-		return {
-			modelLabel: "gpt-5.5-pro",
-			input: 30,
-			cacheRead: 30,
-			output: 180,
-		};
-	}
-
-	if (normalized === "gpt-5.5") {
-		return {
-			modelLabel: "gpt-5.5",
-			input: 5,
-			cacheRead: 0.5,
-			output: 30,
-		};
-	}
-
-	if (normalized.startsWith("gpt-5.5")) return null;
-
-	if (normalized.startsWith("gpt-5.3-codex")) {
-		return {
-			modelLabel: "gpt-5.3-codex",
-			input: 1.75,
-			cacheRead: 0.175,
-			output: 14,
-		};
-	}
-
-	if (normalized.startsWith("gpt-5.2-codex")) {
-		return {
-			modelLabel: "gpt-5.2-codex",
-			input: 1.75,
-			cacheRead: 0.175,
-			output: 14,
-		};
-	}
-
-	if (normalized.startsWith("gpt-5.1-codex-max")) {
-		return {
-			modelLabel: "gpt-5.1-codex-max",
-			input: 1.25,
-			cacheRead: 0.125,
-			output: 10,
-		};
-	}
-
-	if (normalized.startsWith("gpt-5.1-codex-mini")) {
-		return {
-			modelLabel: "gpt-5.1-codex-mini",
-			input: 0.25,
-			cacheRead: 0.025,
-			output: 2,
-		};
-	}
-
-	if (normalized.startsWith("gpt-5-codex")) {
-		return {
-			modelLabel: "gpt-5-codex",
-			input: 1.25,
-			cacheRead: 0.125,
-			output: 10,
-		};
-	}
-
-	if (normalized.startsWith("gpt-5")) {
-		return {
-			modelLabel: "gpt-5",
-			input: 1.25,
-			cacheRead: 0.125,
-			output: 10,
-		};
-	}
-
-	return null;
+function getPricing(model: string | null): PricingInfo | null {
+	if (!model) return null;
+	const normalized = model.toLowerCase().replace(/-\d{4}-\d{2}-\d{2}$/, "");
+	const modelLabel = normalized === "gpt-5.6" ? "gpt-5.6-sol" : normalized;
+	const rates = modelRates.get(modelLabel);
+	return rates ? { modelLabel, ...rates } : null;
 }
 
 function ensureHumanHeader(ctx: RenderContext, timestamp?: string): void {
