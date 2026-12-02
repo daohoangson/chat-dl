@@ -41,7 +41,11 @@ export function renderMarkdownFromPath(
 	const sessionId = basename(filePath, ".jsonl");
 	const subagentsDir = join(dir, sessionId, "subagents");
 
-	const options: RenderOptions = { protect, skipToolOutputs };
+	const options: RenderOptions = {
+		protect,
+		skipToolOutputs,
+		messageAnchors: forkLinks?.messageAnchors,
+	};
 	if (existsSync(subagentsDir)) {
 		options.usageLineGroups = collectAgentJsonlPaths(subagentsDir).map(
 			(agentPath) =>

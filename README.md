@@ -90,7 +90,9 @@ return a nonzero exit status if any export fails.
 Codex CLI and Claude Code Markdown exports omit inherited fork history when
 they can verify it against the source session. In `dir2md`, a fork links to the
 source Markdown and jumps to the fork point when the destination anchor is
-available.
+available. Claude Code adds message anchors only for fork links in a bulk run.
+Export the parent and fork together to generate a new anchor. A fork can also
+link to an existing parent export, using the top of the file if it has no anchor.
 
 Antigravity export supports SQLite conversation files (`.db`). Legacy `.pb`
 sessions are skipped by directory export. Bulk exports group sessions by workspace

@@ -72,6 +72,7 @@ interface RenderContext {
 	homeDir: string;
 	username: string;
 	seenLinkUrls: Set<string>;
+	messageAnchors: ReadonlySet<string> | undefined;
 	seenMessageAnchors: Set<string>;
 }
 
@@ -81,6 +82,7 @@ export interface RenderOptions {
 	usageLineGroups?: JsonlLine[][];
 	includeUsageSummary?: boolean;
 	forkNotice?: string;
+	messageAnchors?: ReadonlySet<string> | undefined;
 }
 
 export function renderFromLines(
@@ -116,6 +118,7 @@ export function renderFromLines(
 		homeDir: homedir(),
 		username: userInfo().username,
 		seenLinkUrls: new Set(),
+		messageAnchors: options?.messageAnchors,
 		seenMessageAnchors: new Set(),
 	};
 
@@ -243,8 +246,14 @@ function renderMessageAnchor(
 	ctx: RenderContext,
 	line: UserLine | AssistantLine,
 ): void {
+	if (!ctx.messageAnchors?.size) return;
 	const anchor = messageAnchor(line);
-	if (!anchor || ctx.seenMessageAnchors.has(anchor)) return;
+	if (
+		!anchor ||
+		!ctx.messageAnchors.has(anchor) ||
+		ctx.seenMessageAnchors.has(anchor)
+	)
+		return;
 	ctx.seenMessageAnchors.add(anchor);
 	ctx.markdown.push(markdownAnchor(anchor));
 }

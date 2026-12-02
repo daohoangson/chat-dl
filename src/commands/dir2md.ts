@@ -314,15 +314,21 @@ async function handler(args: Dir2mdArgs) {
 	}
 	const planned = new Set(selected.map((candidate) => resolve(candidate.path)));
 	const failed = new Set<string>();
-	const dependencies = new Map<CandidateFile, Set<string>>();
-	const render = async (candidate: CandidateFile) => {
+	const dependencies = new Map<string, Map<string, string | undefined>>();
+	const renderedAnchors = new Map<string, ReadonlySet<string>>();
+	const render = async (
+		candidate: CandidateFile,
+		messageAnchors?: ReadonlySet<string>,
+	) => {
 		const path = resolve(candidate.path);
 		const destination = join(
 			output,
 			candidateOutputPath(candidate, relative(input, path)),
 		);
-		const linkedParents = new Set<string>();
-		dependencies.set(candidate, linkedParents);
+		const linkedParents = new Map<string, string | undefined>();
+		dependencies.set(path, linkedParents);
+		if (messageAnchors) renderedAnchors.set(path, messageAnchors);
+		else renderedAnchors.delete(path);
 		const ok = await renderCandidate(
 			candidate,
 			destination,
@@ -331,11 +337,13 @@ async function handler(args: Dir2mdArgs) {
 			args.redact,
 			args.skipToolOutputs,
 			{
+				messageAnchors,
 				findClaudeSession: (id) => claudeSessions.get(id),
 				linkToSession(parentPath, anchor) {
 					const parent = resolve(parentPath);
 					const target = outputs.get(parent);
 					if (!target || failed.has(parent) || parent === path) return;
+					let fragment = anchor;
 					if (!planned.has(parent)) {
 						try {
 							if (!statSync(target).isFile()) return;
@@ -343,17 +351,22 @@ async function handler(args: Dir2mdArgs) {
 								anchor &&
 								!readFileSync(target, "utf8").includes(markdownAnchor(anchor))
 							)
-								return;
+								fragment = undefined;
 						} catch {
 							return;
 						}
 					}
-					linkedParents.add(parent);
+					linkedParents.set(
+						parent,
+						candidate.provider === "claude-code" ? fragment : undefined,
+					);
 					const href = relative(dirname(destination), target)
 						.split(sep)
 						.map(encodeDestinationSegment)
 						.join("/");
-					return anchor ? `${href}#${encodeDestinationSegment(anchor)}` : href;
+					return fragment
+						? `${href}#${encodeDestinationSegment(fragment)}`
+						: href;
 				},
 			},
 		);
@@ -361,20 +374,38 @@ async function handler(args: Dir2mdArgs) {
 	};
 	for (const candidate of selected) await render(candidate);
 
-	// A selected parent can fail after its fork has already been written.
-	// Re-render only forks whose links now point to a failed export.
-	if (failed.size) {
-		let retry: CandidateFile[];
-		do {
-			retry = selected.filter(
-				(candidate) =>
-					!failed.has(resolve(candidate.path)) &&
-					[...(dependencies.get(candidate) ?? [])].some((parent) =>
-						failed.has(parent),
-					),
-			);
-			for (const candidate of retry) await render(candidate);
-		} while (retry.length);
+	// Resolve forward references and drop links to failed exports. If a retry
+	// fails, recompute the anchors and links required by the remaining files.
+	while (true) {
+		const requestedAnchors = new Map<string, Set<string>>();
+		const brokenForks = new Set<string>();
+		for (const [fork, parents] of dependencies) {
+			if (failed.has(fork)) continue;
+			for (const [parent, anchor] of parents) {
+				if (failed.has(parent)) {
+					brokenForks.add(fork);
+				} else if (anchor && planned.has(parent)) {
+					const anchors = requestedAnchors.get(parent) ?? new Set<string>();
+					anchors.add(anchor);
+					requestedAnchors.set(parent, anchors);
+				}
+			}
+		}
+		let rerendered = false;
+		for (const candidate of selected) {
+			const path = resolve(candidate.path);
+			if (failed.has(path)) continue;
+			const requested = requestedAnchors.get(path);
+			const rendered = renderedAnchors.get(path);
+			const anchorsChanged =
+				requested?.size !== rendered?.size ||
+				(requested && [...requested].some((anchor) => !rendered?.has(anchor)));
+			if (brokenForks.has(path) || anchorsChanged) {
+				await render(candidate, requested);
+				rerendered = true;
+			}
+		}
+		if (!rerendered) break;
 	}
 
 	const errored = failed.size;

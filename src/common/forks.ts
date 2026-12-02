@@ -1,4 +1,5 @@
 export interface ForkMarkdownLinks {
+	messageAnchors?: ReadonlySet<string> | undefined;
 	findClaudeSession(id: string): string | undefined;
 	linkToSession(path: string, anchor?: string): string | undefined;
 }

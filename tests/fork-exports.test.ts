@@ -128,10 +128,12 @@ test("dir2md links Codex and Claude Code forks to the exported parent anchor", (
 		readFileSync(join(output, "source (one)#", "codex.md.md"), "utf8"),
 		/<a id="turn-shared-turn"><\/a>/,
 	);
-	assert.ok(
-		readFileSync(join(output, "sources", `${parentId}.md`), "utf8").includes(
-			`<a id="message-${lastId}"></a>`,
+	assert.doesNotMatch(claudeFork, /<a id="message-/);
+	assert.deepEqual(
+		readFileSync(join(output, "sources", `${parentId}.md`), "utf8").match(
+			/<a id="message-[^"]+"><\/a>/g,
 		),
+		[`<a id="message-${lastId}"></a>`],
 	);
 	for (const [markdown, prompt] of [
 		[codexFork, "Codex fork prompt"],
@@ -162,6 +164,21 @@ test("dir2md links Codex and Claude Code forks to the exported parent anchor", (
 	assert.equal(
 		readFileSync(join(output, "forks", `${forkId}.md`), "utf8"),
 		claudeFork,
+	);
+
+	const parentFirst = join(dir, "parent-first");
+	const onlyParent = run(parentFirst, "--match", parentId);
+	assert.equal(onlyParent.status, 0, onlyParent.stderr);
+	assert.doesNotMatch(
+		readFileSync(join(parentFirst, "sources", `${parentId}.md`), "utf8"),
+		/<a id="message-/,
+	);
+	const forkLater = run(parentFirst, "--match", forkId);
+	assert.equal(forkLater.status, 0, forkLater.stderr);
+	assert.ok(
+		readFileSync(join(parentFirst, "forks", `${forkId}.md`), "utf8").includes(
+			`../sources/${parentId}.md)`,
+		),
 	);
 
 	const failedParent = join(dir, "failed-parent");
