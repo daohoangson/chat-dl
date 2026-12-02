@@ -44,7 +44,7 @@ export function renderMarkdownFromPath(
 	const options: RenderOptions = {
 		protect,
 		skipToolOutputs,
-		messageAnchors: forkLinks?.messageAnchors,
+		messageAnchors: forkLinks?.anchors,
 	};
 	if (existsSync(subagentsDir)) {
 		options.usageLineGroups = collectAgentJsonlPaths(subagentsDir).map(

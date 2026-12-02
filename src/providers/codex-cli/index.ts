@@ -111,7 +111,8 @@ export function renderMarkdownFromPath(
 
 	const { lines, warnings: rootWarnings } = readSession(rootPath);
 	const warnings = [...rootWarnings];
-	const options: RenderOptions = { protect, skipToolOutputs };
+	const anchors = new Set(forkLinks?.anchors);
+	const options: RenderOptions = { protect, skipToolOutputs, anchors };
 	const sessionId = getSessionId(lines);
 	let displayLines = lines;
 	if (sessionId) {
@@ -142,6 +143,7 @@ export function renderMarkdownFromPath(
 			const hasAnchor =
 				anchor &&
 				[...turnAnchors(getView(path).lines).values()].includes(anchor);
+			if (local && hasAnchor) anchors.add(anchor);
 			const href = hasAnchor
 				? local
 					? `#${anchor}`

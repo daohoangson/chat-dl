@@ -314,20 +314,20 @@ async function handler(args: Dir2mdArgs) {
 	}
 	const planned = new Set(selected.map((candidate) => resolve(candidate.path)));
 	const failed = new Set<string>();
-	const dependencies = new Map<string, Map<string, string | undefined>>();
+	const dependencies = new Map<string, Map<string, Set<string>>>();
 	const renderedAnchors = new Map<string, ReadonlySet<string>>();
 	const render = async (
 		candidate: CandidateFile,
-		messageAnchors?: ReadonlySet<string>,
+		anchors?: ReadonlySet<string>,
 	) => {
 		const path = resolve(candidate.path);
 		const destination = join(
 			output,
 			candidateOutputPath(candidate, relative(input, path)),
 		);
-		const linkedParents = new Map<string, string | undefined>();
+		const linkedParents = new Map<string, Set<string>>();
 		dependencies.set(path, linkedParents);
-		if (messageAnchors) renderedAnchors.set(path, messageAnchors);
+		if (anchors) renderedAnchors.set(path, anchors);
 		else renderedAnchors.delete(path);
 		const ok = await renderCandidate(
 			candidate,
@@ -337,7 +337,7 @@ async function handler(args: Dir2mdArgs) {
 			args.redact,
 			args.skipToolOutputs,
 			{
-				messageAnchors,
+				anchors,
 				findClaudeSession: (id) => claudeSessions.get(id),
 				linkToSession(parentPath, anchor) {
 					const parent = resolve(parentPath);
@@ -356,10 +356,9 @@ async function handler(args: Dir2mdArgs) {
 							return;
 						}
 					}
-					linkedParents.set(
-						parent,
-						candidate.provider === "claude-code" ? fragment : undefined,
-					);
+					const fragments = linkedParents.get(parent) ?? new Set<string>();
+					if (fragment) fragments.add(fragment);
+					linkedParents.set(parent, fragments);
 					const href = relative(dirname(destination), target)
 						.split(sep)
 						.map(encodeDestinationSegment)
@@ -381,12 +380,12 @@ async function handler(args: Dir2mdArgs) {
 		const brokenForks = new Set<string>();
 		for (const [fork, parents] of dependencies) {
 			if (failed.has(fork)) continue;
-			for (const [parent, anchor] of parents) {
+			for (const [parent, fragments] of parents) {
 				if (failed.has(parent)) {
 					brokenForks.add(fork);
-				} else if (anchor && planned.has(parent)) {
+				} else if (fragments.size && planned.has(parent)) {
 					const anchors = requestedAnchors.get(parent) ?? new Set<string>();
-					anchors.add(anchor);
+					for (const fragment of fragments) anchors.add(fragment);
 					requestedAnchors.set(parent, anchors);
 				}
 			}

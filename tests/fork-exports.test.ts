@@ -62,6 +62,11 @@ test("dir2md links Codex and Claude Code forks to the exported parent anchor", (
 			payload: { type: "task_started", turn_id: "shared-turn" },
 		},
 		...sharedCodex,
+		{
+			type: "event_msg",
+			payload: { type: "task_started", turn_id: "unshared-turn" },
+		},
+		codexMessage("later", "user", "Continued in the parent"),
 	]);
 	writeSession(join(input, "forks", "codex-branch.jsonl"), [
 		{
@@ -124,10 +129,11 @@ test("dir2md links Codex and Claude Code forks to the exported parent anchor", (
 		codexFork.includes("../source%20%28one%29%23/codex.md.md#turn-shared-turn"),
 	);
 	assert.ok(claudeFork.includes(`../sources/${parentId}.md#message-${lastId}`));
-	assert.match(
-		readFileSync(join(output, "source (one)#", "codex.md.md"), "utf8"),
-		/<a id="turn-shared-turn"><\/a>/,
-	);
+	const codexParentPath = join("source (one)#", "codex.md.md");
+	const codexParent = readFileSync(join(output, codexParentPath), "utf8");
+	assert.deepEqual(codexParent.match(/<a id="turn-[^"]+"><\/a>/g), [
+		'<a id="turn-shared-turn"></a>',
+	]);
 	assert.doesNotMatch(claudeFork, /<a id="message-/);
 	assert.deepEqual(
 		readFileSync(join(output, "sources", `${parentId}.md`), "utf8").match(
@@ -193,4 +199,32 @@ test("dir2md links Codex and Claude Code forks to the exported parent anchor", (
 			`**Forked from** \`${parentId}\``,
 		),
 	);
+
+	const codexOnly = join(dir, "codex-only");
+	const withoutFork = run(codexOnly, "--match", "codex.md.jsonl");
+	assert.equal(withoutFork.status, 0, withoutFork.stderr);
+	assert.doesNotMatch(
+		readFileSync(join(codexOnly, codexParentPath), "utf8"),
+		/<a id="turn-/,
+	);
+	writeSession(join(input, "source (one)#", "worker.jsonl"), [
+		{
+			type: "session_meta",
+			payload: {
+				id: "codex-worker",
+				agent_role: "worker",
+				forked_from_id: "codex-parent",
+				parent_thread_id: "codex-parent",
+			},
+		},
+		...sharedCodex,
+		codexMessage("worker-prompt", "user", "Inline fork prompt"),
+	]);
+	const withInlineFork = run(codexOnly, "--match", "codex.md.jsonl");
+	assert.equal(withInlineFork.status, 0, withInlineFork.stderr);
+	const inline = readFileSync(join(codexOnly, codexParentPath), "utf8");
+	assert.match(inline, /\]\(#turn-shared-turn\)/);
+	assert.deepEqual(inline.match(/<a id="turn-[^"]+"><\/a>/g), [
+		'<a id="turn-shared-turn"></a>',
+	]);
 });

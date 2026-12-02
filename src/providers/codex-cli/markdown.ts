@@ -77,6 +77,7 @@ export interface RenderOptions {
 	subagentSessions?: RenderSubagentSession[];
 	includeUsageSummary?: boolean;
 	forkNotice?: string | undefined;
+	anchors?: ReadonlySet<string>;
 }
 
 export interface RenderSubagentSession {
@@ -127,7 +128,7 @@ export function renderFromLines(
 		}
 	}
 
-	const anchors = turnAnchors(lines);
+	const anchors = options?.anchors?.size ? turnAnchors(lines) : undefined;
 	// Second pass: render in order
 	for (const line of lines) {
 		if (isTurnContextLine(line)) {
@@ -138,8 +139,10 @@ export function renderFromLines(
 		}
 
 		if (!isResponseItemLine(line)) continue;
-		const anchor = anchors.get(line);
-		if (anchor) ctx.markdown.push(markdownAnchor(anchor));
+		const anchor = anchors?.get(line);
+		if (anchor && options?.anchors?.has(anchor)) {
+			ctx.markdown.push(markdownAnchor(anchor));
+		}
 		const payload = line.payload;
 
 		if (isMessagePayload(payload)) {
