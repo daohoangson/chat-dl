@@ -87,6 +87,11 @@ recovered. It fails if no conversation can be recovered. `url2json` validates
 JSONL records strictly. Bulk exports continue after individual failures and
 return a nonzero exit status if any export fails.
 
+Codex CLI and Claude Code Markdown exports omit inherited fork history when
+they can verify it against the source session. In `dir2md`, a fork links to the
+source Markdown and jumps to the fork point when the destination anchor is
+available.
+
 Antigravity export supports SQLite conversation files (`.db`). Legacy `.pb`
 sessions are skipped by directory export. Bulk exports group sessions by workspace
 and creation date, and include subagent summaries in the parent transcript when

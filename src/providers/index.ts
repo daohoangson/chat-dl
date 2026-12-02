@@ -8,6 +8,7 @@ import {
 	type Provider,
 	parseSchemaOrThrow,
 } from "../common";
+import type { ForkMarkdownLinks } from "../common/forks";
 import type { ProtectText } from "../common/secrets";
 import * as antigravity from "./antigravity";
 import * as chatgpt from "./chatgpt";
@@ -194,6 +195,7 @@ export function renderMarkdownFromPath(
 	discoveryContext?: codexCli.SessionDiscoveryContext,
 	protect?: ProtectText,
 	skipToolOutputs = false,
+	forkLinks?: ForkMarkdownLinks,
 ) {
 	const provider = getProviderByPath(path);
 	switch (provider) {
@@ -205,6 +207,7 @@ export function renderMarkdownFromPath(
 				false,
 				protect,
 				skipToolOutputs,
+				forkLinks,
 			);
 		case "codex-cli":
 			return codexCli.renderMarkdownFromPath(
@@ -213,6 +216,7 @@ export function renderMarkdownFromPath(
 				false,
 				protect,
 				skipToolOutputs,
+				forkLinks,
 			);
 		case "kiro":
 			return kiro.renderMarkdownFromPath(path, false, protect, skipToolOutputs);

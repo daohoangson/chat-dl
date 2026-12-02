@@ -1,7 +1,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { type ForkMarkdownLinks, forkNotice } from "../../common/forks";
 import type { ProtectText } from "../../common/secrets";
 import { type JsonlWarning, parseJsonl, withJsonlWarnings } from "../jsonl";
+import { readForkContext, resolveFork } from "./forks";
 import { type RenderOptions, renderFromLines } from "./markdown";
 import { type JsonlLine, jsonlLineSchema } from "./models";
 
@@ -24,6 +26,7 @@ export function renderMarkdownFromPath(
 	strict = false,
 	protect?: ProtectText,
 	skipToolOutputs = false,
+	forkLinks?: ForkMarkdownLinks,
 ): string {
 	const warnings: JsonlWarning[] = [];
 	const lines = parseJsonlFromPath(filePath, strict ? undefined : warnings);
@@ -53,7 +56,21 @@ export function renderMarkdownFromPath(
 	) {
 		throw new Error(`No usable conversation in ${filePath}`);
 	}
-	return withJsonlWarnings(renderFromLines(lines, options), warnings, protect);
+	const fork = resolveFork(filePath, lines, readParentSession, forkLinks);
+	if (fork) options.forkNotice = fork.notice;
+	return withJsonlWarnings(
+		renderFromLines(fork?.lines ?? lines, options),
+		warnings,
+		protect,
+	);
+}
+
+function readParentSession(path: string): JsonlLine[] | undefined {
+	try {
+		return parseJsonlFromPath(path, []);
+	} catch {
+		return undefined;
+	}
 }
 
 // Recursively collect every agent-*.jsonl transcript under a subagents
@@ -85,5 +102,8 @@ export function renderMarkdownFromJson(
 ): string {
 	// For consistency with other providers, accept an array of lines
 	const lines = json as JsonlLine[];
-	return renderFromLines(lines, { protect, skipToolOutputs });
+	const options: RenderOptions = { protect, skipToolOutputs };
+	const ref = readForkContext(lines);
+	if (ref) options.forkNotice = forkNotice(ref.id);
+	return renderFromLines(lines, options);
 }

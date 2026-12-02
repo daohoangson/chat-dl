@@ -242,7 +242,10 @@ const eventMsgPayloadSchema = v.variant("type", [
 	v.looseObject({ type: v.literal("mcp_tool_call_end") }),
 	v.looseObject({ type: v.literal("patch_apply_end") }),
 	v.looseObject({ type: v.literal("task_complete") }),
-	v.looseObject({ type: v.literal("task_started") }),
+	v.looseObject({
+		type: v.literal("task_started"),
+		turn_id: v.optional(v.unknown()),
+	}),
 	v.looseObject({ type: v.literal("thread_goal_updated") }),
 	v.looseObject({ type: v.literal("thread_settings_applied") }),
 	v.looseObject({ type: v.literal("thread_name_updated") }),
@@ -269,6 +272,7 @@ const turnContextLineSchema = v.looseObject({
 	payload: v.looseObject({
 		cwd: v.optional(v.string()),
 		model: v.optional(v.string()),
+		turn_id: v.optional(v.unknown()),
 	}),
 });
 
@@ -279,6 +283,7 @@ const sessionMetaLineSchema = v.looseObject({
 	timestamp: v.optional(v.string()),
 	payload: v.looseObject({
 		id: v.optional(v.string()),
+		forked_from_id: v.optional(v.unknown()),
 	}),
 });
 

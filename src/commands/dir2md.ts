@@ -1,8 +1,23 @@
-import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join, relative } from "node:path";
+import {
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import {
+	basename,
+	dirname,
+	extname,
+	join,
+	relative,
+	resolve,
+	sep,
+} from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CommandModule } from "yargs";
 import type { Provider } from "../common";
+import { type ForkMarkdownLinks, markdownAnchor } from "../common/forks";
 import { SecretRedactor } from "../common/secrets";
 import {
 	createCodexSessionDiscoveryContext,
@@ -235,11 +250,12 @@ function candidateOutputPath(
 
 async function renderCandidate(
 	candidate: CandidateFile,
-	outputDir: string,
+	outputPath: string,
 	baseInputDir: string,
 	discoveryContext: SessionDiscoveryContext,
 	redact: boolean,
 	skipToolOutputs: boolean,
+	forkLinks: ForkMarkdownLinks,
 ): Promise<boolean> {
 	const relativePath = relative(baseInputDir, candidate.path);
 
@@ -250,17 +266,14 @@ async function renderCandidate(
 			discoveryContext,
 			redactor?.protect,
 			skipToolOutputs,
+			forkLinks,
 		);
 		const markdown = redactor ? await redactor.finish(rendered) : rendered;
-
-		const outputRelativePath = candidateOutputPath(candidate, relativePath);
-		const outputPath = join(outputDir, outputRelativePath);
 
 		// Ensure output subdirectory exists
 		mkdirSync(dirname(outputPath), { recursive: true });
 
 		writeFileSync(outputPath, markdown);
-		console.log(`✓ ${relativePath} → ${outputRelativePath}`);
 		return true;
 	} catch (error) {
 		console.error(
@@ -270,35 +283,107 @@ async function renderCandidate(
 	}
 }
 
+function encodeDestinationSegment(segment: string): string {
+	return encodeURIComponent(segment)
+		.replaceAll("(", "%28")
+		.replaceAll(")", "%29");
+}
+
 async function handler(args: Dir2mdArgs) {
 	const { input, output } = args;
 
 	// Ensure output directory exists
 	mkdirSync(output, { recursive: true });
 
-	const discoveryContext = createCodexSessionDiscoveryContext();
+	const discoveryContext = createCodexSessionDiscoveryContext(input);
 	const { candidates, skipped } = collectCandidates(input, discoveryContext);
 	const { selected, filtered } = filterCandidates(candidates, args);
 
-	let processed = 0;
-	let errored = 0;
-	for (const candidate of selected) {
-		if (
-			await renderCandidate(
-				candidate,
-				output,
-				input,
-				discoveryContext,
-				args.redact,
-				args.skipToolOutputs,
-			)
-		) {
-			processed++;
-		} else {
-			errored++;
+	const outputs = new Map<string, string>();
+	const claudeSessions = new Map<string, string | undefined>();
+	for (const candidate of candidates) {
+		const path = resolve(candidate.path);
+		outputs.set(
+			path,
+			join(output, candidateOutputPath(candidate, relative(input, path))),
+		);
+		if (candidate.provider === "claude-code") {
+			const id = basename(path, extname(path));
+			claudeSessions.set(id, claudeSessions.has(id) ? undefined : path);
 		}
 	}
+	const planned = new Set(selected.map((candidate) => resolve(candidate.path)));
+	const failed = new Set<string>();
+	const dependencies = new Map<CandidateFile, Set<string>>();
+	const render = async (candidate: CandidateFile) => {
+		const path = resolve(candidate.path);
+		const destination = join(
+			output,
+			candidateOutputPath(candidate, relative(input, path)),
+		);
+		const linkedParents = new Set<string>();
+		dependencies.set(candidate, linkedParents);
+		const ok = await renderCandidate(
+			candidate,
+			destination,
+			input,
+			discoveryContext,
+			args.redact,
+			args.skipToolOutputs,
+			{
+				findClaudeSession: (id) => claudeSessions.get(id),
+				linkToSession(parentPath, anchor) {
+					const parent = resolve(parentPath);
+					const target = outputs.get(parent);
+					if (!target || failed.has(parent) || parent === path) return;
+					if (!planned.has(parent)) {
+						try {
+							if (!statSync(target).isFile()) return;
+							if (
+								anchor &&
+								!readFileSync(target, "utf8").includes(markdownAnchor(anchor))
+							)
+								return;
+						} catch {
+							return;
+						}
+					}
+					linkedParents.add(parent);
+					const href = relative(dirname(destination), target)
+						.split(sep)
+						.map(encodeDestinationSegment)
+						.join("/");
+					return anchor ? `${href}#${encodeDestinationSegment(anchor)}` : href;
+				},
+			},
+		);
+		if (!ok) failed.add(path);
+	};
+	for (const candidate of selected) await render(candidate);
 
+	// A selected parent can fail after its fork has already been written.
+	// Re-render only forks whose links now point to a failed export.
+	if (failed.size) {
+		let retry: CandidateFile[];
+		do {
+			retry = selected.filter(
+				(candidate) =>
+					!failed.has(resolve(candidate.path)) &&
+					[...(dependencies.get(candidate) ?? [])].some((parent) =>
+						failed.has(parent),
+					),
+			);
+			for (const candidate of retry) await render(candidate);
+		} while (retry.length);
+	}
+
+	const errored = failed.size;
+	const processed = selected.length - errored;
+	for (const candidate of selected) {
+		if (failed.has(resolve(candidate.path))) continue;
+		const source = relative(input, candidate.path);
+		console.log(`✓ ${source} → ${candidateOutputPath(candidate, source)}`);
+	}
 	console.log(
 		`\nProcessed: ${processed}, Skipped: ${skipped}, Errored: ${errored}, Filtered: ${filtered}`,
 	);

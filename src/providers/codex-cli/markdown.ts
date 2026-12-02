@@ -1,5 +1,7 @@
+import { markdownAnchor } from "../../common/forks";
 import { formatCodeBlock, formatToolInput } from "../../common/markdown";
 import type { ProtectText } from "../../common/secrets";
+import { turnAnchors } from "./forks";
 import type {
 	CodexCliLine,
 	MessageContent,
@@ -74,6 +76,7 @@ export interface RenderOptions {
 	rootSessionId?: string;
 	subagentSessions?: RenderSubagentSession[];
 	includeUsageSummary?: boolean;
+	forkNotice?: string | undefined;
 }
 
 export interface RenderSubagentSession {
@@ -82,6 +85,7 @@ export interface RenderSubagentSession {
 	agentNickname: string | undefined;
 	agentRole: string | undefined;
 	lines: CodexCliLine[];
+	forkNotice?: string | undefined;
 }
 
 export function renderFromLines(
@@ -96,7 +100,7 @@ export function renderFromLines(
 	const ctx: RenderContext = {
 		protect: options?.protect,
 		skipToolOutputs: options?.skipToolOutputs,
-		markdown: [],
+		markdown: options?.forkNotice ? [options.forkNotice] : [],
 		lastSender: null,
 		lastModel: null,
 		currentModel: null,
@@ -123,6 +127,7 @@ export function renderFromLines(
 		}
 	}
 
+	const anchors = turnAnchors(lines);
 	// Second pass: render in order
 	for (const line of lines) {
 		if (isTurnContextLine(line)) {
@@ -133,6 +138,8 @@ export function renderFromLines(
 		}
 
 		if (!isResponseItemLine(line)) continue;
+		const anchor = anchors.get(line);
+		if (anchor) ctx.markdown.push(markdownAnchor(anchor));
 		const payload = line.payload;
 
 		if (isMessagePayload(payload)) {
@@ -229,6 +236,7 @@ function renderSubagentChildren(
 			? `Subagent: ${session.agentNickname}${session.agentRole ? ` (${session.agentRole})` : ""}`
 			: `Subagent: ${session.id}`;
 		ctx.markdown.push(`<details><summary>${escapeHtml(label)}</summary>`);
+		if (session.forkNotice) ctx.markdown.push(session.forkNotice);
 		// Render the sub-agent minimally — its prompt and final response only,
 		// not the full transcript. Its token usage is still counted via
 		// collectUsage over subagentSessions.

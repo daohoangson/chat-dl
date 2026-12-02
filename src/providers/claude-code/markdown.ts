@@ -1,4 +1,5 @@
 import { homedir, userInfo } from "node:os";
+import { markdownAnchor } from "../../common/forks";
 import { formatCodeBlock, formatToolInput } from "../../common/markdown";
 import type { ProtectText } from "../../common/secrets";
 import type {
@@ -71,6 +72,7 @@ interface RenderContext {
 	homeDir: string;
 	username: string;
 	seenLinkUrls: Set<string>;
+	seenMessageAnchors: Set<string>;
 }
 
 export interface RenderOptions {
@@ -78,6 +80,7 @@ export interface RenderOptions {
 	skipToolOutputs?: boolean | undefined;
 	usageLineGroups?: JsonlLine[][];
 	includeUsageSummary?: boolean;
+	forkNotice?: string;
 }
 
 export function renderFromLines(
@@ -113,6 +116,7 @@ export function renderFromLines(
 		homeDir: homedir(),
 		username: userInfo().username,
 		seenLinkUrls: new Set(),
+		seenMessageAnchors: new Set(),
 	};
 
 	// First pass: collect all tool results from user messages
@@ -124,6 +128,7 @@ export function renderFromLines(
 
 	// Hoist the session title to the top (prefer user-authored over AI-generated)
 	renderTitle(ctx, lines);
+	if (options?.forkNotice) ctx.markdown.push(options.forkNotice);
 
 	// Second pass: render messages
 	for (const line of lines) {
@@ -172,25 +177,19 @@ function collectToolResults(ctx: RenderContext, line: UserLine): void {
 	}
 }
 
-function renderUserLine(ctx: RenderContext, line: UserLine): void {
+function userText(line: UserLine): string {
 	const { content } = line.message;
+	if (typeof content === "string") return cleanUserContent(content);
+	if (!Array.isArray(content)) return "";
+	const text = content
+		.filter((item) => item.type === "text")
+		.map((item) => item.text)
+		.join("\n\n");
+	return cleanUserContent(text);
+}
 
-	let textContent: string;
-
-	if (typeof content === "string") {
-		textContent = content;
-	} else if (Array.isArray(content)) {
-		// Extract text items from array content (skip tool_result items)
-		textContent = content
-			.filter((item) => item.type === "text")
-			.map((item) => (item as TextContent).text)
-			.join("\n\n");
-	} else {
-		return;
-	}
-
-	// Skip system instructions wrapped in XML tags
-	const cleanContent = cleanUserContent(textContent);
+function renderUserLine(ctx: RenderContext, line: UserLine): void {
+	const cleanContent = userText(line);
 	if (cleanContent.trim()) {
 		if (ctx.lastSender !== "human") {
 			// Emit runtime for the previous agent turn before starting a new human turn
@@ -204,10 +203,50 @@ function renderUserLine(ctx: RenderContext, line: UserLine): void {
 		if (line.timestamp) {
 			ctx.lastUserTimestamp = line.timestamp;
 		}
+		renderMessageAnchor(ctx, line);
 		ctx.markdown.push(
 			ctx.protect?.(cleanContent, "human message") ?? cleanContent,
 		);
 	}
+}
+
+function messageAnchor(line: UserLine | AssistantLine): string | undefined {
+	const { uuid } = line;
+	return typeof uuid === "string" && /^[\w-]+$/.test(uuid)
+		? `message-${uuid}`
+		: undefined;
+}
+
+export function visibleMessageAnchor(
+	line: UserLine | AssistantLine,
+): string | undefined {
+	const visible = isUserLine(line)
+		? Boolean(userText(line))
+		: line.message.content.some((item) => {
+				switch (item.type) {
+					case "text":
+						return Boolean(item.text.trim());
+					case "tool_use":
+						return true;
+					case "thinking":
+						return Boolean(item.thinking.trim());
+					case "fallback":
+						return Boolean(item.from?.model || item.to?.model);
+					default:
+						return false;
+				}
+			});
+	return visible ? messageAnchor(line) : undefined;
+}
+
+function renderMessageAnchor(
+	ctx: RenderContext,
+	line: UserLine | AssistantLine,
+): void {
+	const anchor = messageAnchor(line);
+	if (!anchor || ctx.seenMessageAnchors.has(anchor)) return;
+	ctx.seenMessageAnchors.add(anchor);
+	ctx.markdown.push(markdownAnchor(anchor));
 }
 
 function cleanUserContent(content: string): string {
@@ -269,6 +308,7 @@ function renderAssistantLine(ctx: RenderContext, line: AssistantLine): void {
 			ctx.lastSender = "assistant";
 			if (model) ctx.lastModel = model;
 		}
+		renderMessageAnchor(ctx, line);
 		ctx.markdown.push(...parts);
 	}
 }
