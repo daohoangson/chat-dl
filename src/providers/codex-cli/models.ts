@@ -172,6 +172,7 @@ const agentMessagePayloadSchema = v.looseObject({
 
 export const responseItemPayloadSchema = v.variant("type", [
 	additionalToolsPayloadSchema,
+	v.looseObject({ type: v.literal("configuration_update") }),
 	messagePayloadSchema,
 	reasoningPayloadSchema,
 	functionCallPayloadSchema,

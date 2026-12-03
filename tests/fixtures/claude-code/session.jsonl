@@ -16,3 +16,5 @@
 {"type": "attachment", "attachment": {"type": "unknown_command_fallback", "commandName": "example", "availableCommandNames": [], "availableCommandCount": 0}}
 {"type": "tools-used", "tools": ["Read"], "sessionId": "session-1"}
 {"type": "session-owner", "accountUuid": "account-1", "organizationUuid": "org-1", "sessionId": "session-1"}
+{"type": "relocated", "sessionId": "session-1", "relocatedCwd": "/tmp/example"}
+{"type": "denial-counts", "sessionId": "session-1", "consecutive": 1, "total": 2}

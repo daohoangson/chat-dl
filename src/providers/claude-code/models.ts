@@ -321,6 +321,10 @@ const attachmentPayloadSchema = v.variant("type", [
 		...attachmentPayloadFields,
 	}),
 	v.looseObject({
+		type: v.literal("critical_system_reminder"),
+		...attachmentPayloadFields,
+	}),
+	v.looseObject({
 		type: v.literal("date"),
 		...attachmentPayloadFields,
 	}),
@@ -557,6 +561,7 @@ const skippedJsonlLineSchema = v.variant("type", [
 	// Point-in-time cost snapshot, often written early and never updated;
 	// cost is reconstructed from assistant usage instead.
 	v.looseObject({ type: v.literal("cost-state") }),
+	v.looseObject({ type: v.literal("denial-counts") }),
 	v.looseObject({ type: v.literal("file-history-delta") }),
 	v.looseObject({ type: v.literal("file-history-snapshot") }),
 	v.looseObject({ type: v.literal("fork-context-ref") }),
@@ -566,6 +571,7 @@ const skippedJsonlLineSchema = v.variant("type", [
 	v.looseObject({ type: v.literal("mode") }),
 	v.looseObject({ type: v.literal("progress") }),
 	v.looseObject({ type: v.literal("queue-operation") }),
+	v.looseObject({ type: v.literal("relocated") }),
 	v.looseObject({ type: v.literal("result") }),
 	v.looseObject({ type: v.literal("session-owner") }),
 	v.looseObject({ type: v.literal("started") }),
