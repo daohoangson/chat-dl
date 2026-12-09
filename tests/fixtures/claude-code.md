@@ -14,6 +14,14 @@ Check formatting.
 
 Done.
 
+> **System (permission_retry):** Retry requested.
+
+> **Hook blocked (PreToolUse)**
+
+```text
+Example hook denied the operation.
+```
+
 ---
 
 ## Usage Summary

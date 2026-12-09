@@ -186,6 +186,7 @@ const systemLineSchema = v.looseObject({
 			v.literal("local_command"),
 			v.literal("model_refusal_fallback"),
 			v.literal("model_refusal_no_fallback"),
+			v.literal("permission_retry"),
 			v.literal("scheduled_task_fire"),
 			v.literal("stop_hook_summary"),
 			v.literal("turn_duration"),
@@ -369,6 +370,13 @@ const attachmentPayloadSchema = v.variant("type", [
 		...attachmentPayloadFields,
 	}),
 	v.looseObject({
+		type: v.literal("hook_blocking_error"),
+		...attachmentPayloadFields,
+		blockingError: v.optional(
+			v.looseObject({ blockingError: v.optional(v.string()) }),
+		),
+	}),
+	v.looseObject({
 		type: v.literal("hook_cancelled"),
 		...attachmentPayloadFields,
 	}),
@@ -442,6 +450,10 @@ const attachmentPayloadSchema = v.variant("type", [
 	}),
 	v.looseObject({
 		type: v.literal("session_context"),
+		...attachmentPayloadFields,
+	}),
+	v.looseObject({
+		type: v.literal("session_cron_carry"),
 		...attachmentPayloadFields,
 	}),
 	v.looseObject({
@@ -553,11 +565,13 @@ const skippedJsonlLineSchema = v.variant("type", [
 	v.looseObject({ type: v.literal("agent-name") }),
 	v.looseObject({ type: v.literal("api-request") }),
 	v.looseObject({ type: v.literal("api-request-blob") }),
+	v.looseObject({ type: v.literal("api-request-route") }),
 	v.looseObject({ type: v.literal("api-request-shape") }),
 	v.looseObject({ type: v.literal("artifact-autoreact-ledger") }),
 	v.looseObject({ type: v.literal("artifact-comment-monitor") }),
 	v.looseObject({ type: v.literal("atis-latch") }),
 	v.looseObject({ type: v.literal("bridge-session") }),
+	v.looseObject({ type: v.literal("continued-in") }),
 	// Point-in-time cost snapshot, often written early and never updated;
 	// cost is reconstructed from assistant usage instead.
 	v.looseObject({ type: v.literal("cost-state") }),

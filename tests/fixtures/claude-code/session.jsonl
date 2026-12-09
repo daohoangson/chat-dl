@@ -18,3 +18,8 @@
 {"type": "session-owner", "accountUuid": "account-1", "organizationUuid": "org-1", "sessionId": "session-1"}
 {"type": "relocated", "sessionId": "session-1", "relocatedCwd": "/tmp/example"}
 {"type": "denial-counts", "sessionId": "session-1", "consecutive": 1, "total": 2}
+{"type": "api-request-route", "provider": "anthropic", "credential": "example-profile", "sessionId": "session-1"}
+{"type": "continued-in", "sessionId": "session-1", "continuedInSessionId": "session-2"}
+{"type": "attachment", "attachment": {"type": "session_cron_carry", "tasks": []}}
+{"type": "system", "subtype": "permission_retry", "content": "Retry requested.", "level": "info"}
+{"type": "attachment", "attachment": {"type": "hook_blocking_error", "hookName": "PreToolUse", "blockingError": {"blockingError": "Example hook denied the operation.", "command": "example-hook"}}}

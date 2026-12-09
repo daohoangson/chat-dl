@@ -656,6 +656,17 @@ function renderAttachmentLine(ctx: RenderContext, line: AttachmentLine): void {
 			);
 			return;
 		}
+		case "hook_blocking_error": {
+			const label = attachment.hookName || attachment.hookEvent;
+			const blocks = [`> **Hook blocked${label ? ` (${label})` : ""}**`];
+			const error = attachment.blockingError?.blockingError?.trim();
+			if (error && !ctx.skipToolOutputs) {
+				const output = formatCodeBlock(error, "text");
+				blocks.push(ctx.protect?.(output, "tool output", error) ?? output);
+			}
+			pushEventBlock(ctx, ...blocks);
+			return;
+		}
 		case "hook_cancelled": {
 			const label = attachment.hookName || attachment.hookEvent;
 			const reason = attachment.timedOut
