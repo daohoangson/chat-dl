@@ -738,6 +738,16 @@ const longContext272k = {
 // retention when present. https://models.dev/providers/openai/
 const modelRates = new Map<string, Omit<PricingInfo, "modelLabel">>([
 	[
+		"gpt-6.3-astra",
+		{
+			input: 8,
+			cacheRead: 0.4,
+			cacheWrite: 10,
+			output: 40,
+			...longContext272k,
+		},
+	],
+	[
 		"gpt-6.2-astra",
 		{
 			input: 8,
@@ -809,7 +819,13 @@ const modelRates = new Map<string, Omit<PricingInfo, "modelLabel">>([
 	],
 	[
 		"gpt-5.6-sol",
-		{ input: 4, cacheRead: 0.4, cacheWrite: 5, output: 20, ...longContext272k },
+		{
+			input: 5,
+			cacheRead: 0.5,
+			cacheWrite: 6.25,
+			output: 30,
+			...longContext272k,
+		},
 	],
 	[
 		"gpt-5.6-terra",

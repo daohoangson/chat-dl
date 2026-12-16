@@ -28,6 +28,14 @@ test("Codex prices new models and applies long-context rates above 272K", () => 
 		/\$5\.34 \(gpt-6\.2-astra\)/,
 	);
 	assert.match(
+		renderCost("gpt-6.3-astra", 250_000, 50_000),
+		/\$5\.34 \(gpt-6\.3-astra\)/,
+	);
+	assert.match(
+		renderCost("gpt-5.6-sol", 250_000, 50_000),
+		/\$3\.86 \(gpt-5\.6-sol\)/,
+	);
+	assert.match(
 		renderCost("gpt-6.2-sol", 272_000, 50_000),
 		/\$1\.38 \(gpt-6\.2-sol\)/,
 	);

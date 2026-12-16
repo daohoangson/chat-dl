@@ -41,8 +41,8 @@ function getRates(
 		case "gemini-4-carbon":
 			return createdAt >= december2026 ? carbonArgon : carbonArgonIntro;
 		case "gemini-3.8-flash":
-			return createdAt >= january2027 ? flash38 : flashIntro;
 		case "gemini-3.6-flash":
+			return createdAt >= january2027 ? flash38 : flashIntro;
 		case "gemini-3.7-flash":
 			return flashIntro;
 		case "gemini-3.1-pro":

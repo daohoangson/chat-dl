@@ -109,7 +109,16 @@ test("Antigravity applies Gemini price changes and context tiers per request", (
 			usd: 0.24,
 		},
 		{ modelId: "gemini-3.7-flash", usd: 0.12 },
-		{ modelId: "gemini-3.6-flash", usd: 0.12 },
+		{
+			modelId: "gemini-3.6-flash",
+			timestamp: "2026-12-31T23:59:59Z",
+			usd: 0.12,
+		},
+		{
+			modelId: "gemini-3.6-flash",
+			timestamp: "2027-01-01T00:00:00Z",
+			usd: 0.24,
+		},
 		{ modelId: "gemini-3.1-pro-preview", usd: 0.34 },
 		{
 			modelName: "Gemini 3.1 Pro (High)",
