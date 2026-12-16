@@ -44,19 +44,42 @@ function extractChatGPT() {
 		break;
 	}
 
-	// the enterprise fallback rewrites this line, keep it the last statement
-	return allMessages;
-}
+	// The public mobile-web shell provides the visible transcript as JSON.
+	// Prefer source Markdown over HTML; the payload does not include the legacy
+	// router's internal tool messages or model metadata.
+	if (allMessages.length === 0) {
+		const bootstrap = document.getElementById("__WEB_MOBILE_DATA__");
+		try {
+			const parsed = JSON.parse(bootstrap?.textContent ?? "null");
+			const messages = parsed?.conversation?.messages;
+			if (Array.isArray(messages)) {
+				for (const message of messages) {
+					const { id, role, content, source } = message ?? {};
+					const text =
+						role === "assistant" ? (source?.markdown ?? content) : content;
+					if (
+						typeof id !== "string" ||
+						(role !== "user" && role !== "assistant") ||
+						typeof text !== "string"
+					) {
+						allMessages = [];
+						break;
+					}
+					allMessages.push({
+						id,
+						author: role === "assistant" ? { role, metadata: {} } : { role },
+						content: { content_type: "text", parts: [text] },
+						metadata: {},
+					});
+				}
+			}
+		} catch {
+			// A missing or malformed bootstrap is not a successful empty export.
+		}
+	}
 
-function hasChatGPTConversation() {
-	// biome-ignore lint/suspicious/noExplicitAny: router context any
-	const context = (window as any).__reactRouterContext;
-	const loaderData = context?.state?.loaderData ?? {};
-
-	return Object.values(loaderData).some((route) =>
-		// biome-ignore lint/suspicious/noExplicitAny: loader data any
-		Array.isArray((route as any)?.serverResponse?.data?.linear_conversation),
-	);
+	// The enterprise fallback rewrites this line; keep it the last statement.
+	return allMessages.length > 0 ? allMessages : null;
 }
 
 function waitForHuman(url: string): Promise<unknown[] | undefined> {
@@ -71,7 +94,7 @@ function waitForHuman(url: string): Promise<unknown[] | undefined> {
 		script = script.replace(/^function[^{]+{/, `(() => {${compressString}`);
 		script += ")();";
 		script = script.replace(
-			"return allMessages",
+			"return allMessages.length > 0 ? allMessages : null",
 			// compress the output to reduce manual transport friction
 			"compressString(JSON.stringify(allMessages)).then(console.log)",
 		);
@@ -121,12 +144,18 @@ export async function downloadFromUrl(url: string): Promise<unknown[]> {
 			// waiting for network idle times out: wait for the payload itself
 			await page.goto(url, { waitUntil: "domcontentloaded" });
 
-			await page.waitForFunction(hasChatGPTConversation, { timeout: 30_000 });
-
 			// https://github.com/evanw/esbuild/issues/2605
 			await page.evaluate("window.__name = (fn) => fn");
-
-			return await page.evaluate(extractChatGPT);
+			const result = await page.waitForFunction(extractChatGPT, {
+				timeout: 30_000,
+			});
+			try {
+				const messages = await result.jsonValue();
+				if (!messages) throw new Error("ChatGPT share has no conversation");
+				return messages;
+			} finally {
+				await result.dispose();
+			}
 		});
 	} catch (e) {
 		const intervention = await waitForHuman(url);

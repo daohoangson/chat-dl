@@ -9,6 +9,7 @@ interface Fixture {
 	provider: Provider;
 	headings: number;
 	minBytes: number;
+	publicTranscript?: { headings: number; minBytes: number };
 	// "broken" and "blocked" record reality so the run stays actionable: a broken
 	// fixture that starts working is reported just as loudly as a regression
 	expect: "pass" | "broken" | "blocked";
@@ -21,6 +22,8 @@ const fixtures: Fixture[] = [
 		provider: "chatgpt",
 		headings: 4,
 		minBytes: 1_600,
+		// The public shell exposes only the visible user and assistant turns.
+		publicTranscript: { headings: 2, minBytes: 900 },
 		expect: "pass",
 	},
 	{
@@ -94,12 +97,19 @@ function check(fixture: Fixture, markdown: string): string[] {
 	}
 
 	const headings = (markdown.match(/^# .+$/gm) ?? []).length;
-	if (headings !== fixture.headings) {
-		failures.push(`headings ${headings}, expected ${fixture.headings}`);
+	const transcript = fixture.publicTranscript;
+	const isPublicTranscript =
+		transcript &&
+		headings === transcript.headings &&
+		/^# user\n\S/m.test(markdown) &&
+		/^# assistant\n\S/m.test(markdown);
+	const expected = isPublicTranscript ? transcript : fixture;
+	if (headings !== expected.headings) {
+		failures.push(`headings ${headings}, expected ${expected.headings}`);
 	}
 
-	if (markdown.length < fixture.minBytes) {
-		failures.push(`${markdown.length} bytes, expected >= ${fixture.minBytes}`);
+	if (markdown.length < expected.minBytes) {
+		failures.push(`${markdown.length} bytes, expected >= ${expected.minBytes}`);
 	}
 
 	for (const leak of leaks) {
