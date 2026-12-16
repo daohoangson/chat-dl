@@ -6,7 +6,13 @@ import { renderMarkdownFromJson } from "../src/providers/chatgpt";
 import { downloadFromUrl } from "../src/providers/chatgpt/browser";
 
 test("ChatGPT downloads legacy router messages and public transcript Markdown", async (t) => {
-	const browser = await puppeteer.launch({ headless: true });
+	const browser = await puppeteer.launch({
+		headless: true,
+		// Like the Grok fixture, this test only loads synthetic localhost HTML.
+		...(process.env["CI"]
+			? { args: ["--no-sandbox", "--disable-setuid-sandbox"] }
+			: {}),
+	});
 	const key = "PUPPETEER_BROWSER_WS_ENDPOINT";
 	const previous = process.env[key];
 	process.env[key] = browser.wsEndpoint();
