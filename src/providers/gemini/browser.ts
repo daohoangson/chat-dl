@@ -1,3 +1,4 @@
+import type { HTTPRequest } from "puppeteer";
 import {
 	newBrowserPage,
 	newCdpPage,
@@ -67,31 +68,52 @@ function parseBatchExecuteBody(body: string): unknown {
 
 async function downloadFromUrlWithPuppeteer(url: string): Promise<unknown> {
 	return await newBrowserPage(async (page) => {
-		// start waiting first, the RPC may resolve before `goto` returns, and let
-		// the grace period below own the deadline instead of Puppeteer
-		const response = page
-			.waitForResponse((response) => isConversationUrl(response.url()), {
-				timeout: 0,
-			})
-			.then(async (response) => await response.text());
-		// once the grace period wins nobody awaits this any more, and closing the
-		// browser rejects it: keep that from surfacing as an unhandled rejection
-		response.catch(() => undefined);
-
-		await page.goto(url, { waitUntil: "domcontentloaded" });
-
+		const matches = (request: HTTPRequest) =>
+			request.method() === "POST" && isConversationUrl(request.url());
+		const { promise, resolve } = Promise.withResolvers<unknown>();
+		let lastFailure: unknown;
 		let graceTimeout: NodeJS.Timeout | undefined;
-		const grace = new Promise<never>((_, reject) => {
-			graceTimeout = setTimeout(
-				() => reject(notFoundError(responseGrace / 1_000)),
-				responseGrace,
-			);
-		});
+		const onFinished = async (request: HTTPRequest) => {
+			if (!matches(request)) return;
+			const response = request.response();
+			if (!response) return;
+			try {
+				if (!response.ok()) {
+					throw new Error(`Gemini RPC returned HTTP ${response.status()}`);
+				}
+				resolve(parseBatchExecuteBody(await response.text()));
+			} catch (error) {
+				lastFailure = error;
+			}
+		};
+		const onFailed = (request: HTTPRequest) => {
+			if (!matches(request)) return;
+			lastFailure = new Error(request.failure()?.errorText ?? "Request failed");
+		};
 
+		// Headers can arrive for a request Gemini later cancels. Wait for a
+		// completed request with a valid payload, without missing early responses.
+		page.on("requestfinished", onFinished);
+		page.on("requestfailed", onFailed);
 		try {
-			return parseBatchExecuteBody(await Promise.race([response, grace]));
+			await page.goto(url, { waitUntil: "domcontentloaded" });
+			const grace = new Promise<never>((_, reject) => {
+				graceTimeout = setTimeout(() => {
+					reject(
+						lastFailure === undefined
+							? notFoundError(responseGrace / 1_000)
+							: new Error(
+									`Gemini issued the ${rpcId} RPC but no usable response arrived within ${responseGrace / 1_000}s.`,
+									{ cause: lastFailure },
+								),
+					);
+				}, responseGrace);
+			});
+			return await Promise.race([promise, grace]);
 		} finally {
 			clearTimeout(graceTimeout);
+			page.off("requestfinished", onFinished);
+			page.off("requestfailed", onFailed);
 		}
 	});
 }
