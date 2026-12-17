@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Cache } from "file-system-cache";
 import { getProviderByUrl, type Provider } from "../src/common";
 import { renderMarkdownFromUrl } from "../src/providers";
@@ -9,6 +11,7 @@ interface Fixture {
 	provider: Provider;
 	headings: number;
 	minBytes: number;
+	publicTranscript?: { headings: number; markdown: string };
 	// "broken" and "blocked" record reality so the run stays actionable: a broken
 	// fixture that starts working is reported just as loudly as a regression
 	expect: "pass" | "broken" | "blocked";
@@ -21,6 +24,16 @@ const fixtures: Fixture[] = [
 		provider: "chatgpt",
 		headings: 4,
 		minBytes: 1_600,
+		// The public shell exposes only the visible user and assistant turns.
+		publicTranscript: {
+			headings: 2,
+			markdown: readFileSync(
+				join(__dirname, "fixtures/chatgpt-public-share.md"),
+				"utf8",
+			)
+				.replaceAll("\r\n", "\n")
+				.trimEnd(),
+		},
 		expect: "pass",
 	},
 	{
@@ -94,12 +107,22 @@ function check(fixture: Fixture, markdown: string): string[] {
 	}
 
 	const headings = (markdown.match(/^# .+$/gm) ?? []).length;
-	if (headings !== fixture.headings) {
-		failures.push(`headings ${headings}, expected ${fixture.headings}`);
-	}
-
-	if (markdown.length < fixture.minBytes) {
-		failures.push(`${markdown.length} bytes, expected >= ${fixture.minBytes}`);
+	const transcript = fixture.publicTranscript;
+	if (transcript?.headings === headings) {
+		if (markdown !== transcript.markdown) {
+			failures.push(
+				"public transcript differs from the frozen Markdown fixture",
+			);
+		}
+	} else {
+		if (headings !== fixture.headings) {
+			failures.push(`headings ${headings}, expected ${fixture.headings}`);
+		}
+		if (markdown.length < fixture.minBytes) {
+			failures.push(
+				`${markdown.length} bytes, expected >= ${fixture.minBytes}`,
+			);
+		}
 	}
 
 	for (const leak of leaks) {

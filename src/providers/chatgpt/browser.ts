@@ -2,6 +2,7 @@ import readline from "node:readline";
 import zlib from "node:zlib";
 import { minify } from "@putout/minify";
 import { newBrowserPage } from "../../common";
+import { normalizePublicShare } from "./public-share";
 
 async function compressString(str: string) {
 	const stream = new Blob([str])
@@ -48,15 +49,18 @@ function extractChatGPT() {
 	return allMessages;
 }
 
-function hasChatGPTConversation() {
-	// biome-ignore lint/suspicious/noExplicitAny: router context any
-	const context = (window as any).__reactRouterContext;
-	const loaderData = context?.state?.loaderData ?? {};
-
-	return Object.values(loaderData).some((route) =>
-		// biome-ignore lint/suspicious/noExplicitAny: loader data any
-		Array.isArray((route as any)?.serverResponse?.data?.linear_conversation),
-	);
+// Keep acquisition in the page, and normalize the public payload in Node.
+function extractPublicChatGPT() {
+	const bootstrap = document.getElementById("__WEB_MOBILE_DATA__");
+	try {
+		const parsed = JSON.parse(bootstrap?.textContent ?? "null");
+		const messages = parsed?.conversation?.messages;
+		return Array.isArray(messages) && messages.length > 0
+			? { publicMessages: messages }
+			: null;
+	} catch {
+		return null;
+	}
 }
 
 function waitForHuman(url: string): Promise<unknown[] | undefined> {
@@ -121,12 +125,32 @@ export async function downloadFromUrl(url: string): Promise<unknown[]> {
 			// waiting for network idle times out: wait for the payload itself
 			await page.goto(url, { waitUntil: "domcontentloaded" });
 
-			await page.waitForFunction(hasChatGPTConversation, { timeout: 30_000 });
-
 			// https://github.com/evanw/esbuild/issues/2605
 			await page.evaluate("window.__name = (fn) => fn");
-
-			return await page.evaluate(extractChatGPT);
+			// Puppeteer serializes its predicate, so include both page-only
+			// functions in the expression without closing over Node bindings.
+			const result = await page.waitForFunction(
+				`(() => {
+					const legacy = (${extractChatGPT.toString()})();
+					return legacy.length > 0 ? legacy : (${extractPublicChatGPT.toString()})();
+				})()`,
+				{ timeout: 30_000 },
+			);
+			try {
+				const data: unknown = await result.jsonValue();
+				if (Array.isArray(data)) return data;
+				if (
+					data &&
+					typeof data === "object" &&
+					"publicMessages" in data &&
+					Array.isArray(data.publicMessages)
+				) {
+					return normalizePublicShare(data.publicMessages, url);
+				}
+				throw new Error("ChatGPT share has no conversation");
+			} finally {
+				await result.dispose();
+			}
 		});
 	} catch (e) {
 		const intervention = await waitForHuman(url);
