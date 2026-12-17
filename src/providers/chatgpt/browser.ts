@@ -54,9 +54,23 @@ function extractChatGPT() {
 			const messages = parsed?.conversation?.messages;
 			if (Array.isArray(messages)) {
 				for (const message of messages) {
-					const { id, role, content, source } = message ?? {};
-					const text =
-						role === "assistant" ? (source?.markdown ?? content) : content;
+					const { id, role, content, source, publicGeneratedImages } =
+						message ?? {};
+					const sourceMarkdown = source?.markdown;
+					let text =
+						role === "assistant" &&
+						typeof sourceMarkdown === "string" &&
+						sourceMarkdown.trim()
+							? sourceMarkdown
+							: content;
+					if (
+						role === "assistant" &&
+						(text == null || (typeof text === "string" && !text.trim())) &&
+						Array.isArray(publicGeneratedImages) &&
+						publicGeneratedImages.length > 0
+					) {
+						text = "[Image omitted; see the original ChatGPT share.]";
+					}
 					if (
 						typeof id !== "string" ||
 						(role !== "user" && role !== "assistant") ||

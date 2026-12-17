@@ -9,7 +9,13 @@ interface Fixture {
 	provider: Provider;
 	headings: number;
 	minBytes: number;
-	publicTranscript?: { headings: number; minBytes: number };
+	publicTranscript?: {
+		headings: number;
+		minBytes: number;
+		userIncludes: string;
+		assistantIncludes: string;
+		assistantEndsWith: string;
+	};
 	// "broken" and "blocked" record reality so the run stays actionable: a broken
 	// fixture that starts working is reported just as loudly as a regression
 	expect: "pass" | "broken" | "blocked";
@@ -23,7 +29,15 @@ const fixtures: Fixture[] = [
 		headings: 4,
 		minBytes: 1_600,
 		// The public shell exposes only the visible user and assistant turns.
-		publicTranscript: { headings: 2, minBytes: 900 },
+		publicTranscript: {
+			headings: 2,
+			minBytes: 900,
+			userIncludes: "I want to visit Paris with my wife next week.",
+			assistantIncludes:
+				"Here is a flight option for your trip from Sydney to Paris:",
+			assistantEndsWith:
+				"[JetBook's Flight Search](https://jetbook.click/flight-search/).",
+		},
 		expect: "pass",
 	},
 	{
@@ -98,12 +112,25 @@ function check(fixture: Fixture, markdown: string): string[] {
 
 	const headings = (markdown.match(/^# .+$/gm) ?? []).length;
 	const transcript = fixture.publicTranscript;
-	const isPublicTranscript =
-		transcript &&
-		headings === transcript.headings &&
-		/^# user\n\S/m.test(markdown) &&
-		/^# assistant\n\S/m.test(markdown);
-	const expected = isPublicTranscript ? transcript : fixture;
+	const publicTranscript =
+		transcript?.headings === headings ? transcript : undefined;
+	const expected = publicTranscript ?? fixture;
+	if (publicTranscript) {
+		const turns = /^# user\n([\s\S]+?)\n\n# assistant\n([\s\S]+)$/.exec(
+			markdown,
+		);
+		const user = turns?.[1];
+		const assistant = turns?.[2];
+		if (!user?.includes(publicTranscript.userIncludes)) {
+			failures.push("missing expected public user content");
+		}
+		if (!assistant?.includes(publicTranscript.assistantIncludes)) {
+			failures.push("missing expected public assistant content");
+		}
+		if (!assistant?.trimEnd().endsWith(publicTranscript.assistantEndsWith)) {
+			failures.push("missing complete final public assistant link");
+		}
+	}
 	if (headings !== expected.headings) {
 		failures.push(`headings ${headings}, expected ${expected.headings}`);
 	}

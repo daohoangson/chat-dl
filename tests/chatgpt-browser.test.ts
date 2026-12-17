@@ -35,6 +35,24 @@ test("ChatGPT downloads legacy router messages and public transcript Markdown", 
 			content: "not the source",
 			source: { markdown: "A **synthetic** answer" },
 		},
+		{
+			id: "a2",
+			role: "assistant",
+			content: "Answer with an empty source",
+			source: { markdown: "" },
+		},
+		{
+			id: "a3",
+			role: "assistant",
+			content: "Answer with a blank source",
+			source: { markdown: " \n " },
+		},
+		{
+			id: "a4",
+			role: "assistant",
+			content: "",
+			publicGeneratedImages: [{ id: "synthetic-image" }],
+		},
 	];
 	const server = createServer((request, response) => {
 		response.setHeader("Content-Type", "text/html");
@@ -68,4 +86,17 @@ test("ChatGPT downloads legacy router messages and public transcript Markdown", 
 	assert.match(output, /# user\s+A synthetic question/);
 	assert.match(output, /A \*\*synthetic\*\* answer/);
 	assert.doesNotMatch(output, /not the source/);
+	await t.test(
+		"falls back to visible text for empty or blank source Markdown",
+		() => {
+			assert.match(output, /# assistant\nAnswer with an empty source/);
+			assert.match(output, /# assistant\nAnswer with a blank source/);
+		},
+	);
+	await t.test("keeps the image-only assistant turn", () => {
+		assert.match(
+			output,
+			/# assistant\n\[Image omitted; see the original ChatGPT share\.\]/,
+		);
+	});
 });
