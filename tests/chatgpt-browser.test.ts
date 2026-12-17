@@ -4,6 +4,7 @@ import { test } from "node:test";
 import puppeteer from "puppeteer";
 import { renderMarkdownFromJson } from "../src/providers/chatgpt";
 import { downloadFromUrl } from "../src/providers/chatgpt/browser";
+import { normalizePublicShare } from "../src/providers/chatgpt/public-share";
 
 test("ChatGPT downloads legacy router messages and public transcript Markdown", async (t) => {
 	const browser = await puppeteer.launch({
@@ -51,7 +52,19 @@ test("ChatGPT downloads legacy router messages and public transcript Markdown", 
 			id: "a4",
 			role: "assistant",
 			content: "",
-			publicGeneratedImages: [{ id: "synthetic-image" }],
+			publicGeneratedImages: [{ key: "synthetic-image" }],
+		},
+		{
+			id: "u2",
+			role: "user",
+			content: "Find the way out of this maze",
+			sharedImages: [{ fileId: "synthetic-upload" }],
+		},
+		{
+			id: "a5",
+			role: "assistant",
+			content: "Here is the maze solution",
+			publicPythonFiles: [{ fileId: "synthetic-file" }],
 		},
 	];
 	const server = createServer((request, response) => {
@@ -96,7 +109,55 @@ test("ChatGPT downloads legacy router messages and public transcript Markdown", 
 	await t.test("keeps the image-only assistant turn", () => {
 		assert.match(
 			output,
-			/# assistant\n\[Image omitted; see the original ChatGPT share\.\]/,
+			/# assistant\n\[Attachments omitted; see the original ChatGPT share\.\]/,
 		);
 	});
+	await t.test("keeps text and attachment references for both roles", () => {
+		assert.match(
+			output,
+			/# user\nFind the way out of this maze\n\n\[Attachments omitted/,
+		);
+		assert.match(
+			output,
+			/# assistant\nHere is the maze solution\n\n\[Attachments omitted/,
+		);
+	});
+});
+
+test("ChatGPT public attachment links use the original share, not payload URLs", () => {
+	const share = "https://chatgpt.com/share/synthetic";
+	const messages = [
+		{
+			id: "u1",
+			role: "user",
+			content: "Maze question",
+			sharedImages: [
+				{ fileId: "upload", url: "https://example.invalid/upload" },
+			],
+		},
+		{
+			id: "a1",
+			role: "assistant",
+			content: "Maze answer",
+			publicPythonFiles: [{ fileId: "file", target: "sandbox:/maze" }],
+			publicGeneratedImages: [{ key: "generated-image" }],
+		},
+		{ id: "a2", role: "assistant", content: "Text only", sharedImages: [{}] },
+	];
+	const output = renderMarkdownFromJson(
+		normalizePublicShare(messages, `${share}?unused=1#turn`),
+	);
+	const marker = `[Attachments omitted; view the original ChatGPT share](${share})`;
+	assert.equal(
+		output,
+		`# user\nMaze question\n\n${marker}\n\n# assistant\nMaze answer\n\n${marker}\n\n# assistant\nText only`,
+	);
+	assert.throws(
+		() =>
+			normalizePublicShare(
+				[{ id: "broken", role: "assistant", content: "" }],
+				share,
+			),
+		/no text or recognized attachments/,
+	);
 });

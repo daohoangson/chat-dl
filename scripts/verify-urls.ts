@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Cache } from "file-system-cache";
 import { getProviderByUrl, type Provider } from "../src/common";
 import { renderMarkdownFromUrl } from "../src/providers";
@@ -9,13 +11,7 @@ interface Fixture {
 	provider: Provider;
 	headings: number;
 	minBytes: number;
-	publicTranscript?: {
-		headings: number;
-		minBytes: number;
-		userIncludes: string;
-		assistantIncludes: string;
-		assistantEndsWith: string;
-	};
+	publicTranscript?: { headings: number; markdown: string };
 	// "broken" and "blocked" record reality so the run stays actionable: a broken
 	// fixture that starts working is reported just as loudly as a regression
 	expect: "pass" | "broken" | "blocked";
@@ -31,12 +27,12 @@ const fixtures: Fixture[] = [
 		// The public shell exposes only the visible user and assistant turns.
 		publicTranscript: {
 			headings: 2,
-			minBytes: 900,
-			userIncludes: "I want to visit Paris with my wife next week.",
-			assistantIncludes:
-				"Here is a flight option for your trip from Sydney to Paris:",
-			assistantEndsWith:
-				"[JetBook's Flight Search](https://jetbook.click/flight-search/).",
+			markdown: readFileSync(
+				join(__dirname, "fixtures/chatgpt-public-share.md"),
+				"utf8",
+			)
+				.replaceAll("\r\n", "\n")
+				.trimEnd(),
 		},
 		expect: "pass",
 	},
@@ -112,31 +108,21 @@ function check(fixture: Fixture, markdown: string): string[] {
 
 	const headings = (markdown.match(/^# .+$/gm) ?? []).length;
 	const transcript = fixture.publicTranscript;
-	const publicTranscript =
-		transcript?.headings === headings ? transcript : undefined;
-	const expected = publicTranscript ?? fixture;
-	if (publicTranscript) {
-		const turns = /^# user\n([\s\S]+?)\n\n# assistant\n([\s\S]+)$/.exec(
-			markdown,
-		);
-		const user = turns?.[1];
-		const assistant = turns?.[2];
-		if (!user?.includes(publicTranscript.userIncludes)) {
-			failures.push("missing expected public user content");
+	if (transcript?.headings === headings) {
+		if (markdown !== transcript.markdown) {
+			failures.push(
+				"public transcript differs from the frozen Markdown fixture",
+			);
 		}
-		if (!assistant?.includes(publicTranscript.assistantIncludes)) {
-			failures.push("missing expected public assistant content");
+	} else {
+		if (headings !== fixture.headings) {
+			failures.push(`headings ${headings}, expected ${fixture.headings}`);
 		}
-		if (!assistant?.trimEnd().endsWith(publicTranscript.assistantEndsWith)) {
-			failures.push("missing complete final public assistant link");
+		if (markdown.length < fixture.minBytes) {
+			failures.push(
+				`${markdown.length} bytes, expected >= ${fixture.minBytes}`,
+			);
 		}
-	}
-	if (headings !== expected.headings) {
-		failures.push(`headings ${headings}, expected ${expected.headings}`);
-	}
-
-	if (markdown.length < expected.minBytes) {
-		failures.push(`${markdown.length} bytes, expected >= ${expected.minBytes}`);
 	}
 
 	for (const leak of leaks) {

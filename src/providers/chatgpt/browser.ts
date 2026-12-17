@@ -2,6 +2,7 @@ import readline from "node:readline";
 import zlib from "node:zlib";
 import { minify } from "@putout/minify";
 import { newBrowserPage } from "../../common";
+import { normalizePublicShare } from "./public-share";
 
 async function compressString(str: string) {
 	const stream = new Blob([str])
@@ -44,56 +45,22 @@ function extractChatGPT() {
 		break;
 	}
 
-	// The public mobile-web shell provides the visible transcript as JSON.
-	// Prefer source Markdown over HTML; the payload does not include the legacy
-	// router's internal tool messages or model metadata.
-	if (allMessages.length === 0) {
-		const bootstrap = document.getElementById("__WEB_MOBILE_DATA__");
-		try {
-			const parsed = JSON.parse(bootstrap?.textContent ?? "null");
-			const messages = parsed?.conversation?.messages;
-			if (Array.isArray(messages)) {
-				for (const message of messages) {
-					const { id, role, content, source, publicGeneratedImages } =
-						message ?? {};
-					const sourceMarkdown = source?.markdown;
-					let text =
-						role === "assistant" &&
-						typeof sourceMarkdown === "string" &&
-						sourceMarkdown.trim()
-							? sourceMarkdown
-							: content;
-					if (
-						role === "assistant" &&
-						(text == null || (typeof text === "string" && !text.trim())) &&
-						Array.isArray(publicGeneratedImages) &&
-						publicGeneratedImages.length > 0
-					) {
-						text = "[Image omitted; see the original ChatGPT share.]";
-					}
-					if (
-						typeof id !== "string" ||
-						(role !== "user" && role !== "assistant") ||
-						typeof text !== "string"
-					) {
-						allMessages = [];
-						break;
-					}
-					allMessages.push({
-						id,
-						author: role === "assistant" ? { role, metadata: {} } : { role },
-						content: { content_type: "text", parts: [text] },
-						metadata: {},
-					});
-				}
-			}
-		} catch {
-			// A missing or malformed bootstrap is not a successful empty export.
-		}
-	}
+	// the enterprise fallback rewrites this line, keep it the last statement
+	return allMessages;
+}
 
-	// The enterprise fallback rewrites this line; keep it the last statement.
-	return allMessages.length > 0 ? allMessages : null;
+// Keep acquisition in the page, and normalize the public payload in Node.
+function extractPublicChatGPT() {
+	const bootstrap = document.getElementById("__WEB_MOBILE_DATA__");
+	try {
+		const parsed = JSON.parse(bootstrap?.textContent ?? "null");
+		const messages = parsed?.conversation?.messages;
+		return Array.isArray(messages) && messages.length > 0
+			? { publicMessages: messages }
+			: null;
+	} catch {
+		return null;
+	}
 }
 
 function waitForHuman(url: string): Promise<unknown[] | undefined> {
@@ -108,7 +75,7 @@ function waitForHuman(url: string): Promise<unknown[] | undefined> {
 		script = script.replace(/^function[^{]+{/, `(() => {${compressString}`);
 		script += ")();";
 		script = script.replace(
-			"return allMessages.length > 0 ? allMessages : null",
+			"return allMessages",
 			// compress the output to reduce manual transport friction
 			"compressString(JSON.stringify(allMessages)).then(console.log)",
 		);
@@ -160,13 +127,27 @@ export async function downloadFromUrl(url: string): Promise<unknown[]> {
 
 			// https://github.com/evanw/esbuild/issues/2605
 			await page.evaluate("window.__name = (fn) => fn");
-			const result = await page.waitForFunction(extractChatGPT, {
-				timeout: 30_000,
-			});
+			// Puppeteer serializes its predicate, so include both page-only
+			// functions in the expression without closing over Node bindings.
+			const result = await page.waitForFunction(
+				`(() => {
+					const legacy = (${extractChatGPT.toString()})();
+					return legacy.length > 0 ? legacy : (${extractPublicChatGPT.toString()})();
+				})()`,
+				{ timeout: 30_000 },
+			);
 			try {
-				const messages = await result.jsonValue();
-				if (!messages) throw new Error("ChatGPT share has no conversation");
-				return messages;
+				const data: unknown = await result.jsonValue();
+				if (Array.isArray(data)) return data;
+				if (
+					data &&
+					typeof data === "object" &&
+					"publicMessages" in data &&
+					Array.isArray(data.publicMessages)
+				) {
+					return normalizePublicShare(data.publicMessages, url);
+				}
+				throw new Error("ChatGPT share has no conversation");
 			} finally {
 				await result.dispose();
 			}
