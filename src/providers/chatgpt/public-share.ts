@@ -15,14 +15,34 @@ function hasAttachment(records: unknown, idKey: string): boolean {
 	);
 }
 
-function attachmentMarker(url: string): string {
+// The rich viewer can render these per-turn destinations even when the
+// source Markdown is blank. Conversation-wide approvedUrls are not citations.
+function hasSourceLinks(references: unknown): boolean {
+	return (
+		Array.isArray(references) &&
+		references.some((reference) => {
+			if (!isRecord(reference)) return false;
+			const { data } = reference;
+			if (!isRecord(data)) return false;
+			const { safe_urls: urls } = data;
+			return (
+				Array.isArray(urls) &&
+				urls.some(
+					(url) => typeof url === "string" && /^https?:\/\//i.test(url.trim()),
+				)
+			);
+		})
+	);
+}
+
+function omittedContentMarker(url: string, omitted: string): string {
 	const { origin, pathname } = new URL(url);
 	const publicPath = /^\/share\/[a-z\d_-]+\/?$/i;
-	// Do not use attachment targets: they can be sandbox paths or asset URLs.
+	// Do not use payload targets, such as sandbox paths or asset URLs.
 	// Use the original public share, without its query or fragment.
 	return origin === "https://chatgpt.com" && publicPath.test(pathname)
-		? `[Attachments omitted; view the original ChatGPT share](${origin}${pathname})`
-		: "[Attachments omitted; see the original ChatGPT share.]";
+		? `[${omitted} omitted; view the original ChatGPT share](${origin}${pathname})`
+		: `[${omitted} omitted; see the original ChatGPT share.]`;
 }
 
 export function normalizePublicShare(
@@ -45,9 +65,12 @@ export function normalizePublicShare(
 		if (!nonblank(id) || (role !== "user" && role !== "assistant")) {
 			throw new Error(`Invalid ChatGPT public share turn ${index + 1}`);
 		}
-		const { markdown } = isRecord(source) ? source : { markdown: undefined };
-		const text =
-			role === "assistant" && nonblank(markdown) ? markdown : content;
+		const { markdown, references } = isRecord(source)
+			? source
+			: { markdown: undefined, references: undefined };
+		const sourceMarkdown =
+			role === "assistant" && nonblank(markdown) ? markdown : undefined;
+		const text = sourceMarkdown ?? content;
 		if (text != null && typeof text !== "string") {
 			throw new Error(`Invalid text in ChatGPT public share turn ${index + 1}`);
 		}
@@ -57,7 +80,18 @@ export function normalizePublicShare(
 			hasAttachment(publicPythonFiles, "fileId");
 		const parts = [];
 		if (nonblank(text)) parts.push(text);
-		if (hasAttachments) parts.push(attachmentMarker(url));
+		const hasOmittedLinks =
+			sourceMarkdown === undefined &&
+			nonblank(text) &&
+			hasSourceLinks(references);
+		if (hasAttachments || hasOmittedLinks) {
+			const omitted = hasAttachments
+				? hasOmittedLinks
+					? "Attachments and source links"
+					: "Attachments"
+				: "Source links";
+			parts.push(omittedContentMarker(url, omitted));
+		}
 		if (parts.length === 0) {
 			throw new Error(
 				`ChatGPT public share turn ${index + 1} has no text or recognized attachments`,

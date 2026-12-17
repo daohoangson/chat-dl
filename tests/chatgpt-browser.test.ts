@@ -34,19 +34,40 @@ test("ChatGPT downloads legacy router messages and public transcript Markdown", 
 			id: "a1",
 			role: "assistant",
 			content: "not the source",
-			source: { markdown: "A **synthetic** answer" },
+			source: {
+				markdown: "A **synthetic** answer",
+				references: [
+					{ data: { safe_urls: ["https://example.invalid/preferred"] } },
+				],
+			},
 		},
 		{
 			id: "a2",
 			role: "assistant",
 			content: "Answer with an empty source",
-			source: { markdown: "" },
+			source: {
+				markdown: "",
+				references: [
+					{
+						type: "hidden",
+						data: { safe_urls: ["https://example.invalid/citation"] },
+					},
+				],
+			},
 		},
 		{
 			id: "a3",
 			role: "assistant",
 			content: "Answer with a blank source",
-			source: { markdown: " \n " },
+			source: {
+				markdown: " \n ",
+				references: [
+					null,
+					{ approvedUrls: ["https://example.invalid/allowlisted-only"] },
+					{ data: { safe_urls: ["javascript:void(0)"] } },
+				],
+			},
+			approvedUrls: ["https://example.invalid/allowlisted-only"],
 		},
 		{
 			id: "a4",
@@ -106,6 +127,12 @@ test("ChatGPT downloads legacy router messages and public transcript Markdown", 
 			assert.match(output, /# assistant\nAnswer with a blank source/);
 		},
 	);
+	await t.test("marks only plain-text turns with omitted source links", () => {
+		const marker = "[Source links omitted; see the original ChatGPT share.]";
+		assert.ok(output.includes(`Answer with an empty source\n\n${marker}`));
+		assert.equal(output.split(marker).length - 1, 1);
+		assert.doesNotMatch(output, /example\.invalid|javascript:/);
+	});
 	await t.test("keeps the image-only assistant turn", () => {
 		assert.match(
 			output,
@@ -159,5 +186,31 @@ test("ChatGPT public attachment links use the original share, not payload URLs",
 				share,
 			),
 		/no text or recognized attachments/,
+	);
+});
+
+test("ChatGPT combines omitted attachments and source links into one canonical reference", () => {
+	const share = "https://chatgpt.com/share/synthetic";
+	const output = renderMarkdownFromJson(
+		normalizePublicShare(
+			[
+				{
+					id: "a",
+					role: "assistant",
+					content: "Fallback answer",
+					source: {
+						references: [
+							{ data: { safe_urls: ["https://example.invalid/citation"] } },
+						],
+					},
+					sharedImages: [{ fileId: "upload" }],
+				},
+			],
+			`${share}?tracking=1#turn`,
+		),
+	);
+	assert.equal(
+		output,
+		`# assistant\nFallback answer\n\n[Attachments and source links omitted; view the original ChatGPT share](${share})`,
 	);
 });
