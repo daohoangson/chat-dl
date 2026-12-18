@@ -254,6 +254,61 @@ test("Codex identifies fixture child relationships", () => {
 	);
 });
 
+test("OpenCode: reads v2 session tables and falls back to v1", () => {
+	const directory = mkdtempSync(join(tmpdir(), "chat-dl-test-"));
+	const path = join(directory, "opencode.db");
+	const database = new DatabaseSync(path);
+	try {
+		database.exec(read("opencode.sql"));
+		database.exec(`
+			CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, slug TEXT NOT NULL,
+				directory TEXT NOT NULL, title TEXT, version TEXT, model TEXT, agent TEXT, cost REAL DEFAULT 0,
+				tokens_input INTEGER DEFAULT 0, tokens_output INTEGER DEFAULT 0, tokens_reasoning INTEGER DEFAULT 0,
+				tokens_cache_read INTEGER DEFAULT 0, tokens_cache_write INTEGER DEFAULT 0,
+				time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL);
+			CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER,
+				time_created INTEGER, time_updated INTEGER, data TEXT);
+			CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, call_id TEXT,
+				time_created INTEGER, time_updated INTEGER, data TEXT);
+			INSERT INTO session_v2 (id, slug, directory, title, version, model, time_created, time_updated)
+				VALUES ('v2', 'brave-nebula', '/repo', NULL, '2', '{"id":"m1","providerID":"p1"}', 9000000000000, 9000000000000);
+			INSERT INTO session_message VALUES
+				('u1', 'v2', 'user', 1, 1, 1, '{"text":"scan the repo"}'),
+				('s1', 'v2', 'system', 2, 2, 2, '{"text":"instructions"}'),
+				('a1', 'v2', 'assistant', 3, 3, 3, '{"model":{"id":"m1","providerID":"p1"},"content":[]}'),
+				('a2', 'v2', 'assistant', 4, 4, 4, '{"model":{"id":"m1","providerID":"p1"},"error":{"message":"aborted"},"content":[{"type":"text","text":"inline content"}]}');
+			INSERT INTO session_part VALUES
+				('a1', 'v2', 0, 'tool', 'c1', 3, 3, '{"type":"tool","name":"shell","state":{"status":"completed","input":{"command":"ls"},"content":[{"type":"text","text":"README.md"}]}}'),
+				('a1', 'v2', 1, 'text', NULL, 3, 3, '{"type":"text","text":"Found the README."}');
+		`);
+		const sessions = opencode.listSessionsFromPath(path);
+		assert.deepEqual(
+			sessions.map(({ id, title }) => ({ id, title })),
+			[
+				{ id: "v2", title: "brave-nebula" },
+				{ id: "child", title: sessions[1]?.title },
+				{ id: "root", title: sessions[2]?.title },
+			],
+		);
+		const markdown = opencode.renderMarkdownFromPath(path, "v2");
+		assert.match(markdown, /^# brave-nebula/);
+		assert.match(markdown, /## Human\n\nscan the repo/);
+		assert.doesNotMatch(markdown, /instructions/);
+		assert.match(markdown, /## OpenCode \(p1\/m1\)/);
+		assert.match(
+			markdown,
+			/Tool: shell \(completed\)[\s\S]*"command": "ls"[\s\S]*README\.md/,
+		);
+		assert.match(markdown, /Found the README\./);
+		assert.match(markdown, /inline content/);
+		assert.match(markdown, /> Error: aborted/);
+		golden("opencode", opencode.renderMarkdownFromPath(path, "root"));
+	} finally {
+		database.close();
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
 test("OpenCode: parses SQLite rows, renders Markdown and rejects invalid rows", () => {
 	const directory = mkdtempSync(join(tmpdir(), "chat-dl-test-"));
 	const path = join(directory, "opencode.db");
