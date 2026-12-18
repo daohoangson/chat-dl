@@ -62,7 +62,7 @@
 		"acorn": "^8.19.0",
 		"chrome-remote-interface": "^0.34.0",
 		"file-system-cache": "^2.4.7",
-		"puppeteer": "^25.0.0",
+		"puppeteer": "^26.0.0",
 		"valibot": "^1.0.0",
 		"yargs": "^18.0.0"
 	},
