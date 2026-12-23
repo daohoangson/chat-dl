@@ -189,6 +189,7 @@ const systemLineSchema = v.looseObject({
 			v.literal("permission_retry"),
 			v.literal("scheduled_task_fire"),
 			v.literal("stop_hook_summary"),
+			v.literal("subagent_file_changes"),
 			v.literal("turn_duration"),
 		]),
 	),
@@ -201,6 +202,13 @@ const systemLineSchema = v.looseObject({
 	preventedContinuation: v.optional(v.boolean()),
 	hasOutput: v.optional(v.boolean()),
 	level: v.optional(v.string()),
+	bashEditDiff: v.optional(
+		v.looseObject({
+			changedFiles: v.optional(v.array(v.string())),
+			createdFiles: v.optional(v.array(v.string())),
+			deletedFiles: v.optional(v.array(v.string())),
+		}),
+	),
 	timestamp: v.optional(v.string()),
 });
 
@@ -290,6 +298,11 @@ const attachmentPayloadSchema = v.variant("type", [
 		...attachmentPayloadFields,
 	}),
 	v.looseObject({
+		type: v.literal("agent_ask_notice"),
+		...attachmentPayloadFields,
+		lines: v.optional(v.array(v.string())),
+	}),
+	v.looseObject({
 		type: v.literal("agent_listing_delta"),
 		...attachmentPayloadFields,
 	}),
@@ -299,6 +312,10 @@ const attachmentPayloadSchema = v.variant("type", [
 	}),
 	v.looseObject({
 		type: v.literal("auto_mode_exit"),
+		...attachmentPayloadFields,
+	}),
+	v.looseObject({
+		type: v.literal("auto_mode_rules"),
 		...attachmentPayloadFields,
 	}),
 	v.looseObject({
@@ -364,6 +381,13 @@ const attachmentPayloadSchema = v.variant("type", [
 	v.looseObject({
 		type: v.literal("file"),
 		...attachmentPayloadFields,
+	}),
+	v.looseObject({
+		type: v.literal("goal_status"),
+		...attachmentPayloadFields,
+		met: v.boolean(),
+		condition: v.string(),
+		reason: v.optional(v.string()),
 	}),
 	v.looseObject({
 		type: v.literal("hook_additional_context"),
@@ -571,6 +595,8 @@ const skippedJsonlLineSchema = v.variant("type", [
 	v.looseObject({ type: v.literal("artifact-comment-monitor") }),
 	v.looseObject({ type: v.literal("atis-latch") }),
 	v.looseObject({ type: v.literal("bridge-session") }),
+	// Repeats the assistant tool_use block with the same tool ID.
+	v.looseObject({ type: v.literal("call-started") }),
 	v.looseObject({ type: v.literal("continued-in") }),
 	// Point-in-time cost snapshot, often written early and never updated;
 	// cost is reconstructed from assistant usage instead.

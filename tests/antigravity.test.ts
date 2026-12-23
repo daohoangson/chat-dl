@@ -210,6 +210,7 @@ test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL row
 	const date = new Date("2026-01-01T00:00:00Z");
 	const timestamp = field(1, numberField(1, date.getTime() / 1_000));
 	const usage = Buffer.concat([
+		numberField(1, 1532),
 		numberField(2, 120),
 		numberField(3, 54),
 		numberField(5, 10),
@@ -357,6 +358,48 @@ test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL row
 			.replace("\n- **Last modified** 2026-01-01 00:00:00 UTC", ""),
 	);
 
+	insert.run(
+		7,
+		23,
+		Buffer.concat([
+			field(
+				5,
+				field(
+					9,
+					Buffer.concat([
+						numberField(1, 1532),
+						numberField(2, 30),
+						numberField(3, 6),
+						numberField(5, 1_000),
+						field(7, "checkpoint-1"),
+					]),
+				),
+			),
+			field(30, field(5, "<summary>\nSynthetic checkpoint\n</summary>")),
+		]),
+	);
+	insert.run(
+		8,
+		17,
+		field(24, field(3, field(1, `Quota reached\npassword=${userSecret}`))),
+	);
+	insert.run(9, 17, field(24, field(3, field(2, "Synthetic timeout"))));
+	runCli("url2json", input, "-o", exportedJson);
+	const { json } = JSON.parse(readFileSync(exportedJson, "utf8"));
+	assert.equal(json.usage.cacheReadTokens, 1_010);
+	assert.equal(json.usage.inputTokens, 150);
+	assert.deepEqual(json.estimatedCost.excludedModels, []);
+	const withEvents = runCli("url2md", input);
+	assert.equal(runCli("json2md", "-i", exportedJson), withEvents);
+	assert.match(
+		withEvents,
+		/<summary>Context checkpoint<\/summary>\n\nSynthetic checkpoint\n\n<\/details>/,
+	);
+	assert.match(withEvents, /\[Output redacted/);
+	assert.ok(!withEvents.includes(userSecret));
+	assert.match(withEvents, /> \*\*Error:\*\* Synthetic timeout/);
+	assert.doesNotMatch(withEvents, /Conversion warnings/);
+
 	insert.run(0, 14, Buffer.from([255]));
 	insert.run(6, 999, Buffer.from([8, 1]));
 	const recovered = runCli("url2md", input);
@@ -364,6 +407,15 @@ test("Antigravity exports ordered SQLite steps, including uncheckpointed WAL row
 	assert.match(recovered, /## Conversion warnings/);
 	assert.match(recovered, /step 0 — Invalid protobuf varint/);
 	assert.match(recovered, /step 6 — Unsupported step type 999/);
+	const warned = spawnSync(process.execPath, [...cli, "url2md", input], {
+		cwd: join(__dirname, ".."),
+		encoding: "utf8",
+		maxBuffer: 4 * 1024 * 1024,
+	});
+	assert.match(
+		warned.stderr,
+		/Warning: Antigravity session \S+ step 6: Unsupported step type 999/,
+	);
 	const invalidJson = spawnSync(process.execPath, [...cli, "url2json", input], {
 		cwd: join(__dirname, ".."),
 		encoding: "utf8",

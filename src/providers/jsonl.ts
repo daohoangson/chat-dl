@@ -109,19 +109,33 @@ export function withJsonlWarnings(
 	protect?: ProtectText,
 ): string {
 	if (!warnings.length) return markdown;
-	for (const warning of warnings) {
-		console.warn(
-			`Warning: ${warning.path}:${warning.line}: ${warning.message}`,
-		);
+	// One unknown record type can repeat thousands of times in a session.
+	const groups = new Map<string, { warning: JsonlWarning; count: number }>();
+	for (const [index, warning] of warnings.entries()) {
+		const key = warning.recoveredText
+			? String(index)
+			: `${warning.path}\0${warning.message}`;
+		const group = groups.get(key);
+		if (group) group.count++;
+		else groups.set(key, { warning, count: 1 });
 	}
-	const details = warnings.map((warning) => {
-		const label = `${basename(warning.path)}:${warning.line}: ${warning.message}`;
-		const block = warning.recoveredText
-			? formatCodeBlock(warning.recoveredText, "text")
-			: "";
-		return warning.recoveredText
-			? `- ${label} (text recovered below)\n\n${warning.recoveredRole === "user" ? (protect?.(block, "human message", warning.recoveredText) ?? block) : block}`
-			: `- ${label} (record omitted)`;
-	});
+	const details: string[] = [];
+	for (const { warning, count } of groups.values()) {
+		const { path, line, message, recoveredText, recoveredRole } = warning;
+		console.warn(
+			`Warning: ${path}:${line}: ${message}${count > 1 ? ` (${count} records)` : ""}`,
+		);
+		const label = `${basename(path)}:${line}: ${message}`;
+		if (recoveredText) {
+			const block = formatCodeBlock(recoveredText, "text");
+			details.push(
+				`- ${label} (text recovered below)\n\n${recoveredRole === "user" ? (protect?.(block, "human message", recoveredText) ?? block) : block}`,
+			);
+		} else {
+			details.push(
+				`- ${label} (${count > 1 ? `${count} records omitted, first shown` : "record omitted"})`,
+			);
+		}
+	}
 	return `> **Conversion warning:** ${warnings.length} record(s) could not be fully parsed; the transcript may be incomplete.\n\n${details.join("\n\n")}\n\n${markdown}`;
 }

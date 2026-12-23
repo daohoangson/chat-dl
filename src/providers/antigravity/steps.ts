@@ -113,6 +113,23 @@ export function readStep(
 			}
 			return result;
 		}
+		case 17: {
+			// Error message
+			const error = step.message(24)?.message(3);
+			const text = error?.text(1) || error?.text(2);
+			if (!text) throw new Error("Missing error message");
+			return [{ ...base, type: "error", text }];
+		}
+		case 23: {
+			// Context checkpoint
+			const text = step
+				.message(30)
+				?.text(5)
+				?.replace(/^\s*<summary>|<\/summary>\s*$/g, "")
+				.trim();
+			if (!text) throw new Error("Missing checkpoint summary");
+			return [{ ...base, type: "checkpoint", text }];
+		}
 		case 132: {
 			// Generic tool result
 			const result = step.message(140)?.message(2);

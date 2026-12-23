@@ -11,9 +11,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import * as v from "valibot";
 import { renderMarkdownFromJson } from "../src/providers";
 import * as claudeCode from "../src/providers/claude-code";
 import * as codex from "../src/providers/codex-cli";
+import { codexCliLineSchema } from "../src/providers/codex-cli/models";
 import * as kiro from "../src/providers/kiro";
 import * as opencode from "../src/providers/opencode";
 
@@ -119,6 +121,107 @@ test("JSONL conversion warns and retains conversation around invalid records", (
 		assert.match(markdown, /Malformed JSON/);
 		assert.match(markdown, /record omitted/);
 	}
+});
+
+test("JSONL conversion groups repeated warnings", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "chat-dl-jsonl-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const warn = t.mock.method(console, "warn", () => {});
+	const file = join(dir, "session.jsonl");
+	const unknown = JSON.stringify({ type: "future_record" });
+	writeFileSync(
+		file,
+		[
+			JSON.stringify({ type: "user", message: { content: "Hello" } }),
+			unknown,
+			unknown,
+			"{broken",
+			unknown,
+		].join("\n"),
+	);
+	const markdown = claudeCode.renderMarkdownFromPath(file);
+	assert.match(markdown, /4 record\(s\)/);
+	assert.match(
+		markdown,
+		/session\.jsonl:2: .*future_record.* \(3 records omitted, first shown\)/,
+	);
+	assert.match(markdown, /session\.jsonl:4: Malformed JSON \(record omitted\)/);
+	assert.equal(warn.mock.callCount(), 2);
+	assert.match(
+		String(warn.mock.calls[0]?.arguments[0]),
+		/session\.jsonl:2: .*\(3 records\)$/,
+	);
+});
+
+test("Claude Code renders goal changes, agent permission notices and subagent files", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "chat-dl-events-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const warn = t.mock.method(console, "warn", () => {});
+	const goal = (met: boolean, condition: string, reason?: string) => ({
+		type: "attachment",
+		attachment: { type: "goal_status", met, condition, reason },
+	});
+	const changes = (
+		changedFiles: string[],
+		createdFiles: string[],
+		deletedFiles: string[],
+	) => ({
+		type: "system",
+		subtype: "subagent_file_changes",
+		bashEditDiff: { changedFiles, createdFiles, deletedFiles },
+	});
+	const file = join(dir, "session.jsonl");
+	writeFileSync(
+		file,
+		[
+			{ type: "user", message: { content: "Hello" } },
+			{ type: "call-started", toolUseId: "call-1", name: "Bash", input: {} },
+			goal(false, "Ship it\nwith tests"),
+			goal(false, "Ship it\nwith tests", "Not yet"),
+			goal(true, "Ship it\nwith tests", "Tests pass"),
+			goal(false, "Next goal"),
+			{
+				type: "attachment",
+				attachment: { type: "auto_mode_rules", text: "Synthetic rules" },
+			},
+			{
+				type: "attachment",
+				attachment: {
+					type: "agent_ask_notice",
+					lines: ["Agent one is waiting.", "Tell the user."],
+					open: ["call-2"],
+				},
+			},
+			changes([], [], []),
+			changes(["a.ts", "b.ts", "c.ts"], ["b.ts"], ["c.ts"]),
+		]
+			.map((line) => JSON.stringify(line))
+			.join("\n"),
+	);
+	const markdown = claudeCode.renderMarkdownFromPath(file);
+	assert.equal(warn.mock.callCount(), 0);
+	assert.equal(markdown.split("**Goal set:**").length - 1, 2);
+	assert.match(markdown, /> \*\*Goal set:\*\* Ship it\n> with tests/);
+	assert.match(markdown, /> \*\*Goal met:\*\* Tests pass/);
+	assert.doesNotMatch(markdown, /Not yet|Synthetic rules/);
+	assert.match(
+		markdown,
+		/> \*\*Agent permission:\*\* Agent one is waiting\.\n> Tell the user\./,
+	);
+	assert.equal(markdown.split("**Subagent file changes:**").length - 1, 1);
+	assert.match(
+		markdown,
+		/1 created.*b\.ts.*1 modified.*a\.ts.*1 deleted.*c\.ts/,
+	);
+});
+
+test("Codex skips raw response events", () => {
+	assert.doesNotThrow(() =>
+		v.parse(codexCliLineSchema, {
+			type: "event_msg",
+			payload: { type: "raw_response_completed", token_usage: {} },
+		}),
+	);
 });
 
 test("JSONL conversion fails when damaged input has no recoverable conversation", (t) => {

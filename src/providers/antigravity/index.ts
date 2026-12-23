@@ -130,13 +130,17 @@ function recordIssue(
 	warnings: AntigravityWarning[] | undefined,
 	issue: AntigravityWarning,
 ): void {
-	if (!warnings) {
-		const step = issue.index === undefined ? "" : ` step ${issue.index}`;
-		throw new Error(
-			`Antigravity session ${issue.sessionId}${step}: ${issue.message}`,
-		);
-	}
+	if (!warnings) throw new Error(formatIssue(issue));
 	warnings.push(issue);
+}
+
+function formatIssue({
+	sessionId,
+	index,
+	message,
+}: AntigravityWarning): string {
+	const step = index === undefined ? "" : ` step ${index}`;
+	return `Antigravity session ${sessionId}${step}: ${message}`;
 }
 
 interface SessionData {
@@ -172,6 +176,8 @@ function readOne(path: string, warnings?: AntigravityWarning[]): SessionData {
 				message: "Could not decode model names",
 			});
 		}
+		// Checkpoints name their model only by the numeric ID used in responses.
+		const modelsByNumber = new Map<number, Partial<GenerationModel>>();
 		const rows = db.prepare(sessionStepsQuery).iterate() as Iterable<
 			Record<string, unknown>
 		>;
@@ -190,14 +196,26 @@ function readOne(path: string, warnings?: AntigravityWarning[]): SessionData {
 				const timestamp = readTimestamp(stepMetadata?.message(1));
 				metadata.createdAt ??= timestamp;
 				const modelUsage =
-					step_type === 15 ? stepMetadata?.message(9) : undefined;
+					step_type === 15 || step_type === 23
+						? stepMetadata?.message(9)
+						: undefined;
 				const messageId = modelUsage?.text(7);
 				const modelInfo =
 					step_type === 15 ? stepMetadata?.message(24) : undefined;
-				const generationModel = messageId ? models.get(messageId) : undefined;
+				const modelNumber = modelUsage?.number(1);
+				const generationModel =
+					(messageId ? models.get(messageId) : undefined) ??
+					(step_type === 23 && modelNumber !== undefined
+						? modelsByNumber.get(modelNumber)
+						: undefined);
 				const model =
 					generationModel?.name ??
 					(modelInfo?.text(20) || modelInfo?.text(8) || modelInfo?.text(12));
+				if (step_type === 15 && modelNumber !== undefined && model)
+					modelsByNumber.set(modelNumber, {
+						id: generationModel?.id,
+						name: model,
+					});
 				for (const entry of readStep(
 					index,
 					step_type,
@@ -299,11 +317,10 @@ export function renderMarkdownFromPath(
 	protect?: ProtectText,
 	skipToolOutputs = false,
 ): string {
-	return renderConversation(
-		readConversation(path, true),
-		protect,
-		skipToolOutputs,
-	);
+	const conversation = readConversation(path, true);
+	for (const warning of conversation.warnings ?? [])
+		console.warn(`Warning: ${formatIssue(warning)}`);
+	return renderConversation(conversation, protect, skipToolOutputs);
 }
 
 export function renderMarkdownFromJson(

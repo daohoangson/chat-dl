@@ -97,7 +97,9 @@ function renderStep(
 	const timestamp = formatTimestamp(step.timestamp);
 	const suffix = timestamp ? ` — ${timestamp}` : "";
 	const protectKind =
-		step.type === "tool_result" ? "tool output" : "human message";
+		step.type === "tool_result" || step.type === "error"
+			? "tool output"
+			: "human message";
 	switch (step.type) {
 		case "user":
 			markdown.push(`## Human${suffix}`);
@@ -117,6 +119,18 @@ function renderStep(
 				step.text,
 				"</details>",
 			);
+			break;
+		}
+		case "checkpoint":
+			markdown.push(
+				`<details><summary>Context checkpoint${suffix}</summary>`,
+				protect?.(step.text, protectKind) ?? step.text,
+				"</details>",
+			);
+			break;
+		case "error": {
+			const block = `> **Error${suffix}:** ${step.text.trim().replaceAll("\n", "\n> ")}`;
+			markdown.push(protect?.(block, protectKind, step.text) ?? block);
 			break;
 		}
 		case "tool_call":

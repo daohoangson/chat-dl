@@ -67,6 +67,8 @@ export const conversationSchema = v.object({
 				type: v.literal("reasoning"),
 				text: v.string(),
 			}),
+			v.object({ ...step, type: v.literal("checkpoint"), text: v.string() }),
+			v.object({ ...step, type: v.literal("error"), text: v.string() }),
 			v.object({ ...tool, type: v.literal("tool_call"), input: v.string() }),
 			v.object({ ...tool, type: v.literal("tool_result"), output: v.string() }),
 		]),

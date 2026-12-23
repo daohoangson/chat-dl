@@ -242,6 +242,7 @@ const eventMsgPayloadSchema = v.variant("type", [
 	v.looseObject({ type: v.literal("item_completed") }),
 	v.looseObject({ type: v.literal("mcp_tool_call_end") }),
 	v.looseObject({ type: v.literal("patch_apply_end") }),
+	v.looseObject({ type: v.literal("raw_response_completed") }),
 	v.looseObject({ type: v.literal("task_complete") }),
 	v.looseObject({
 		type: v.literal("task_started"),

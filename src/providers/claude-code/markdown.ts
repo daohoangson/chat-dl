@@ -74,6 +74,7 @@ interface RenderContext {
 	seenLinkUrls: Set<string>;
 	messageAnchors: ReadonlySet<string> | undefined;
 	seenMessageAnchors: Set<string>;
+	lastGoal: { condition: string; met: boolean } | null;
 }
 
 export interface RenderOptions {
@@ -120,6 +121,7 @@ export function renderFromLines(
 		seenLinkUrls: new Set(),
 		messageAnchors: options?.messageAnchors,
 		seenMessageAnchors: new Set(),
+		lastGoal: null,
 	};
 
 	// First pass: collect all tool results from user messages
@@ -441,6 +443,25 @@ function renderSystemLine(ctx: RenderContext, line: SystemLine): void {
 			pushEventBlock(ctx, `> **${content}**`);
 			return;
 		}
+		case "subagent_file_changes": {
+			const created = line.bashEditDiff?.createdFiles ?? [];
+			const deleted = line.bashEditDiff?.deletedFiles ?? [];
+			// Created and deleted files are also listed as changed.
+			const other = new Set([...created, ...deleted]);
+			const modified = (line.bashEditDiff?.changedFiles ?? []).filter(
+				(path) => !other.has(path),
+			);
+			const parts = Object.entries({ created, modified, deleted })
+				.filter(([, paths]) => paths.length > 0)
+				.map(
+					([label, paths]) =>
+						`${paths.length} ${label}${formatNamePreview(paths.map((path) => maskPath(ctx, path)))}`,
+				);
+			if (parts.length > 0) {
+				pushEventBlock(ctx, `> **Subagent file changes:** ${parts.join("; ")}`);
+			}
+			return;
+		}
 		case "turn_duration":
 			return;
 		default: {
@@ -678,6 +699,25 @@ function renderAttachmentLine(ctx: RenderContext, line: AttachmentLine): void {
 			);
 			return;
 		}
+		case "agent_ask_notice": {
+			const text = attachment.lines?.join("\n").trim();
+			if (text) {
+				pushEventBlock(ctx, formatQuote("Agent permission", text));
+			}
+			return;
+		}
+		case "goal_status": {
+			// The goal is rechecked after every turn; only transitions matter.
+			const { condition, met, reason } = attachment;
+			if (ctx.lastGoal?.condition === condition && ctx.lastGoal.met === met) {
+				return;
+			}
+			ctx.lastGoal = { condition, met };
+			const text = met && reason?.trim() ? reason : condition;
+			const block = formatQuote(met ? "Goal met" : "Goal set", text.trim());
+			pushEventBlock(ctx, ctx.protect?.(block, "human message", text) ?? block);
+			return;
+		}
 		case "date_change": {
 			if (attachment.newDate?.trim()) {
 				pushEventBlock(ctx, `> **Date changed:** ${attachment.newDate}`);
@@ -706,6 +746,10 @@ function pushEventBlock(ctx: RenderContext, ...blocks: string[]): void {
 
 	ctx.markdown.push(...blocks);
 	ctx.lastSender = null;
+}
+
+function formatQuote(label: string, text: string): string {
+	return `> **${label}:** ${text.replaceAll("\n", "\n> ")}`;
 }
 
 function formatDiagnosticsFile(
