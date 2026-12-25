@@ -418,6 +418,9 @@ function renderSystemLine(ctx: RenderContext, line: SystemLine): void {
 		}
 		case "stop_hook_summary": {
 			const hookErrorCount = line.hookErrors?.length ?? 0;
+			if (hookErrorCount === 0 && !line.preventedContinuation) {
+				return;
+			}
 			const notes: string[] = [];
 			if (line.hookCount && line.hookCount > 0) {
 				notes.push(
@@ -433,9 +436,7 @@ function renderSystemLine(ctx: RenderContext, line: SystemLine): void {
 			if (line.hasOutput) {
 				notes.push("hook output available");
 			}
-			if (hookErrorCount > 0 || line.preventedContinuation || line.hasOutput) {
-				pushEventBlock(ctx, `> **Stop hooks:** ${notes.join(", ")}`);
-			}
+			pushEventBlock(ctx, `> **Stop hooks:** ${notes.join(", ")}`);
 			return;
 		}
 		case "compact_boundary": {
@@ -462,59 +463,13 @@ function renderAttachmentLine(ctx: RenderContext, line: AttachmentLine): void {
 	}
 
 	switch (attachment.type) {
-		case "deferred_tools_delta": {
-			const summary = formatDeltaSummary(
-				"tools",
-				attachment.addedNames,
-				attachment.removedNames,
-			);
-			if (summary) {
-				pushEventBlock(ctx, `> **Tool availability updated:** ${summary}`);
-			}
+		case "date_change":
+		case "deferred_tools_delta":
+		case "deferred_tools_record":
+		case "mcp_instructions_delta":
+		case "skill_listing":
+		case "task_reminder":
 			return;
-		}
-		case "deferred_tools_record": {
-			const count = attachment.entries?.length ?? 0;
-			if (count > 0) {
-				pushEventBlock(ctx, `> **Deferred tools listed:** ${count} available`);
-			}
-			return;
-		}
-		case "mcp_instructions_delta": {
-			const summary = formatDeltaSummary(
-				"instructions",
-				attachment.addedNames,
-				attachment.removedNames,
-			);
-			if (summary) {
-				pushEventBlock(ctx, `> **MCP instructions updated:** ${summary}`);
-			}
-			return;
-		}
-		case "skill_listing": {
-			const count = attachment.skillCount;
-			if (typeof count === "number" && count > 0) {
-				const prefix = attachment.isInitial
-					? "Initial skills loaded"
-					: "Skills updated";
-				pushEventBlock(ctx, `> **${prefix}:** ${count} available`);
-			}
-			return;
-		}
-		case "task_reminder": {
-			const itemCount = attachment.itemCount ?? 0;
-			const hasContent =
-				typeof attachment.content === "string"
-					? attachment.content.trim().length > 0
-					: Array.isArray(attachment.content) && attachment.content.length > 0;
-			if (itemCount > 0 || hasContent) {
-				pushEventBlock(
-					ctx,
-					`> **Task reminder:** ${itemCount || "pending"} item(s)`,
-				);
-			}
-			return;
-		}
 		case "task_status": {
 			const status = attachment.status?.trim();
 			if (!status) {
@@ -700,12 +655,6 @@ function renderAttachmentLine(ctx: RenderContext, line: AttachmentLine): void {
 			pushEventBlock(ctx, ctx.protect?.(block, "human message", text) ?? block);
 			return;
 		}
-		case "date_change": {
-			if (attachment.newDate?.trim()) {
-				pushEventBlock(ctx, `> **Date changed:** ${attachment.newDate}`);
-			}
-			return;
-		}
 		default: {
 			if (typeof attachment.content === "string" && attachment.content.trim()) {
 				pushEventBlock(
@@ -760,43 +709,6 @@ function formatDiagnosticsFile(
 
 	const path = file.uri ? maskPath(ctx, file.uri) : "unknown file";
 	return `\`${path}\` — ${summary}`;
-}
-
-function formatDeltaSummary(
-	label: string,
-	addedNames?: string[],
-	removedNames?: string[],
-): string {
-	const parts: string[] = [];
-	const addedCount = addedNames?.length ?? 0;
-	const removedCount = removedNames?.length ?? 0;
-
-	if (addedCount > 0) {
-		parts.push(`+${addedCount} ${label}${formatNamePreview(addedNames ?? [])}`);
-	}
-	if (removedCount > 0) {
-		parts.push(
-			`-${removedCount} ${label}${formatNamePreview(removedNames ?? [])}`,
-		);
-	}
-
-	return parts.join("; ");
-}
-
-function formatNamePreview(names: string[], max = 5): string {
-	if (names.length === 0) {
-		return "";
-	}
-
-	const preview = names
-		.slice(0, max)
-		.map((name) => `\`${name}\``)
-		.join(", ");
-	if (names.length <= max) {
-		return ` (${preview})`;
-	}
-
-	return ` (${preview}, ... +${names.length - max} more)`;
 }
 
 function isMeaningfulHookResponse(

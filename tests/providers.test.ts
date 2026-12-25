@@ -209,6 +209,79 @@ test("Claude Code renders goal changes and agent permission notices while skippi
 	);
 });
 
+test("Claude Code CLI skips availability and reminder notices and keeps consequential stop hooks", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "chat-dl-claude-notices-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const file = join(dir, "session.jsonl");
+	const skippedAttachments = [
+		{ type: "deferred_tools_delta", addedNames: ["ExampleTool"] },
+		{ type: "deferred_tools_record", entries: [{}] },
+		{ type: "mcp_instructions_delta", addedNames: ["ExampleServer"] },
+		{ type: "skill_listing", skillCount: 2, isInitial: true },
+		{ type: "skill_listing", skillCount: 3, isInitial: false },
+		{ type: "task_reminder", itemCount: 1 },
+		{ type: "date_change", newDate: "2026-12-25" },
+	];
+	const stopHooks = [
+		{ hookCount: 4, hasOutput: true },
+		{ hookCount: 1, hookErrors: ["Hook failed"] },
+		{ hookCount: 2, preventedContinuation: true },
+	];
+	writeFileSync(
+		file,
+		[
+			{ type: "user", message: { content: "Check the example" } },
+			...skippedAttachments.map((attachment) => ({
+				type: "attachment",
+				attachment: { ...attachment, content: "Hidden notice" },
+			})),
+			{
+				type: "assistant",
+				message: {
+					content: [
+						{
+							type: "tool_use",
+							id: "call-1",
+							name: "Bash",
+							input: { command: "echo example" },
+						},
+					],
+				},
+			},
+			{
+				type: "attachment",
+				attachment: {
+					type: "invoked_skills",
+					skills: [{ name: "example-skill" }],
+				},
+			},
+			...stopHooks.map((hook) => ({
+				type: "system",
+				subtype: "stop_hook_summary",
+				...hook,
+			})),
+		]
+			.map((line) => JSON.stringify(line))
+			.join("\n"),
+	);
+	const result = spawnSync(
+		process.execPath,
+		["--import", "tsx", "src/bin/chat-dl.ts", "url2md", file],
+		{ cwd: join(__dirname, ".."), encoding: "utf8" },
+	);
+	assert.equal(result.status, 0, result.stderr);
+	assert.doesNotMatch(result.stderr, /session\.jsonl/);
+	assert.doesNotMatch(
+		result.stdout,
+		/Hidden notice|Tool availability updated|Deferred tools listed|MCP instructions updated|Initial skills loaded|Skills updated|Task reminder|Date changed|4 hooks ran|Conversion warning/,
+	);
+	assert.match(result.stdout, /echo example/);
+	assert.match(result.stdout, /Skill invoked:.*example-skill/);
+	assert.equal(result.stdout.split("**Stop hooks:**").length - 1, 2);
+	assert.match(result.stdout, /Stop hooks:.*1 error/);
+	assert.match(result.stdout, /Stop hooks:.*continuation prevented/);
+});
+
 test("Codex skips raw response events", () => {
 	assert.doesNotThrow(() =>
 		v.parse(codexCliLineSchema, {
