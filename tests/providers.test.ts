@@ -153,22 +153,13 @@ test("JSONL conversion groups repeated warnings", (t) => {
 	);
 });
 
-test("Claude Code renders goal changes, agent permission notices and subagent files", (t) => {
+test("Claude Code renders goal changes and agent permission notices while skipping subagent file changes", (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "chat-dl-events-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const warn = t.mock.method(console, "warn", () => {});
 	const goal = (met: boolean, condition: string, reason?: string) => ({
 		type: "attachment",
 		attachment: { type: "goal_status", met, condition, reason },
-	});
-	const changes = (
-		changedFiles: string[],
-		createdFiles: string[],
-		deletedFiles: string[],
-	) => ({
-		type: "system",
-		subtype: "subagent_file_changes",
-		bashEditDiff: { changedFiles, createdFiles, deletedFiles },
 	});
 	const file = join(dir, "session.jsonl");
 	writeFileSync(
@@ -192,8 +183,12 @@ test("Claude Code renders goal changes, agent permission notices and subagent fi
 					open: ["call-2"],
 				},
 			},
-			changes([], [], []),
-			changes(["a.ts", "b.ts", "c.ts"], ["b.ts"], ["c.ts"]),
+			{
+				type: "system",
+				subtype: "subagent_file_changes",
+				content: "Subagent changed a file",
+				bashEditDiff: { changedFiles: ["subagent-edit.ts"] },
+			},
 		]
 			.map((line) => JSON.stringify(line))
 			.join("\n"),
@@ -208,10 +203,9 @@ test("Claude Code renders goal changes, agent permission notices and subagent fi
 		markdown,
 		/> \*\*Agent permission:\*\* Agent one is waiting\.\n> Tell the user\./,
 	);
-	assert.equal(markdown.split("**Subagent file changes:**").length - 1, 1);
-	assert.match(
+	assert.doesNotMatch(
 		markdown,
-		/1 created.*b\.ts.*1 modified.*a\.ts.*1 deleted.*c\.ts/,
+		/Subagent file changes|Subagent changed a file|subagent-edit\.ts/,
 	);
 });
 

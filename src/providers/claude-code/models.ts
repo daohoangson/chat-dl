@@ -202,13 +202,6 @@ const systemLineSchema = v.looseObject({
 	preventedContinuation: v.optional(v.boolean()),
 	hasOutput: v.optional(v.boolean()),
 	level: v.optional(v.string()),
-	bashEditDiff: v.optional(
-		v.looseObject({
-			changedFiles: v.optional(v.array(v.string())),
-			createdFiles: v.optional(v.array(v.string())),
-			deletedFiles: v.optional(v.array(v.string())),
-		}),
-	),
 	timestamp: v.optional(v.string()),
 });
 

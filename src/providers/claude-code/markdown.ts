@@ -443,25 +443,7 @@ function renderSystemLine(ctx: RenderContext, line: SystemLine): void {
 			pushEventBlock(ctx, `> **${content}**`);
 			return;
 		}
-		case "subagent_file_changes": {
-			const created = line.bashEditDiff?.createdFiles ?? [];
-			const deleted = line.bashEditDiff?.deletedFiles ?? [];
-			// Created and deleted files are also listed as changed.
-			const other = new Set([...created, ...deleted]);
-			const modified = (line.bashEditDiff?.changedFiles ?? []).filter(
-				(path) => !other.has(path),
-			);
-			const parts = Object.entries({ created, modified, deleted })
-				.filter(([, paths]) => paths.length > 0)
-				.map(
-					([label, paths]) =>
-						`${paths.length} ${label}${formatNamePreview(paths.map((path) => maskPath(ctx, path)))}`,
-				);
-			if (parts.length > 0) {
-				pushEventBlock(ctx, `> **Subagent file changes:** ${parts.join("; ")}`);
-			}
-			return;
-		}
+		case "subagent_file_changes":
 		case "turn_duration":
 			return;
 		default: {
