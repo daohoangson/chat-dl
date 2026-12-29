@@ -10,7 +10,7 @@ export interface AntigravityRequestUsage {
 // Google entries in https://models.dev/api.json. Rates are USD per million tokens.
 // Published rate changes and the Pro context tier follow https://aistudio.google.com/docs/pricing.
 const neon = { input: 3, cacheRead: 0.15, output: 15 };
-const hydrogen = { input: 1.5, cacheRead: 0.075, output: 7.5 };
+const hydrogenHelium = { input: 1.5, cacheRead: 0.075, output: 7.5 };
 const carbonArgonIntro = { input: 2, cacheRead: 0.1, output: 10 };
 const carbonArgon = { input: 4, cacheRead: 0.2, output: 20 };
 const flashIntro = { input: 0.75, cacheRead: 0.075, output: 3.75 };
@@ -36,7 +36,8 @@ function getRates(
 		case "gemini-4-neon":
 			return neon;
 		case "gemini-4-hydrogen":
-			return hydrogen;
+		case "gemini-helium":
+			return hydrogenHelium;
 		case "gemini-4-argon":
 		case "gemini-4-carbon":
 			return createdAt >= december2026 ? carbonArgon : carbonArgonIntro;
