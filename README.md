@@ -171,6 +171,19 @@ the tarball. Install that tarball in a separate directory to check the published
 CLI and library entry points. `npm run public` publishes to npm and runs the same
 prepack checks.
 
+### Releasing to npm
+
+Configure [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)
+for `chat-dl` once: select GitHub Actions, owner `daohoangson`, repository
+`chat-dl`, and workflow filename `publish.yml`. Allow `npm publish` and leave
+Environment blank. No npm token secret is needed.
+
+Merge the version bump to `main`, then push a matching stable tag (for example,
+`v0.3.0`) on that commit. The [publish workflow](.github/workflows/publish.yml)
+checks that the tag matches `package.json` and that the commit is on `main`,
+then tests, packs, and publishes to npm. Merging without pushing a tag does not
+publish.
+
 ### Parser verification
 
 To smoke-test the Claude Code parser and renderer against recent local transcripts:
