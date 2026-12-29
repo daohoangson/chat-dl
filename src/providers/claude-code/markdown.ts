@@ -1137,6 +1137,9 @@ function getPricing(model: string | null): PricingInfo | null {
 	}
 	if (normalized.includes("opus-4-8")) return PRICING.opus48;
 	if (normalized.includes("opus-4-7")) return PRICING.opus47;
+	if (/opus-5[.-]6\b/.test(normalized)) {
+		return { ...PRICING.opus55, modelLabel: "claude-opus-5.6" };
+	}
 	if (normalized.includes("opus-5-5") || normalized.includes("opus-5.5")) {
 		return PRICING.opus55;
 	}
@@ -1147,6 +1150,9 @@ function getPricing(model: string | null): PricingInfo | null {
 		return PRICING.haiku35;
 	}
 	if (normalized.includes("haiku")) return PRICING.haiku45;
+	if (/sonnet-5[.-]6\b/.test(normalized)) {
+		return { ...PRICING.sonnet55, modelLabel: "claude-sonnet-5.6" };
+	}
 	if (normalized.includes("sonnet-5-5") || normalized.includes("sonnet-5.5")) {
 		return PRICING.sonnet55;
 	}

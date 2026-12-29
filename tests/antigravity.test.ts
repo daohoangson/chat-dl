@@ -79,6 +79,25 @@ test("Antigravity prices mixed requests using separate uncached and cache-read c
 	});
 });
 
+test("Antigravity estimates Gemini Helium by ID or display name", () => {
+	const stats = {
+		inputTokens: 100_000,
+		cacheReadTokens: 200_000,
+		cacheWriteTokens: 0,
+		outputTokens: 100_000,
+		reasoningTokens: 40_000,
+	};
+	for (const model of [
+		{ modelId: "models/gemini-helium-tiered-high" },
+		{ modelName: "Gemini Helium (High)" },
+	]) {
+		const estimate = estimateCost([{ ...model, stats }]);
+		assert.ok(estimate?.usd !== undefined, JSON.stringify(model));
+		assert.ok(Math.abs(estimate.usd - 0.915) < 1e-10);
+		assert.deepEqual(estimate.excludedModels, []);
+	}
+});
+
 test("Antigravity applies Gemini price changes and context tiers per request", () => {
 	const stats = {
 		inputTokens: 100_000,

@@ -76,3 +76,35 @@ test("Claude Sonnet 5.5 charges half the Sonnet 5 cache-hit rate", () => {
 		"$0.20 (claude-sonnet-5)",
 	);
 });
+
+test("Claude Opus 5.6 uses its own label and standard and Fast rates", () => {
+	const usage = {
+		input_tokens: 100_000,
+		output_tokens: 100_000,
+		cache_read_input_tokens: 200_000,
+		cache_creation_input_tokens: 100_000,
+		cache_creation: {
+			ephemeral_5m_input_tokens: 50_000,
+			ephemeral_1h_input_tokens: 50_000,
+		},
+	};
+	assert.equal(
+		estimatedCost("claude-opus-5-6", usage),
+		"$3.09 (claude-opus-5.6)",
+	);
+	assert.equal(
+		estimatedCost("claude-opus-5.6", { ...usage, speed: "fast" }),
+		"$6.18 (claude-opus-5.6)",
+	);
+	assert.equal(
+		estimatedCost("claude-opus-5-5", usage),
+		"$3.09 (claude-opus-5.5)",
+	);
+});
+
+test("Claude Sonnet 5.6 uses its own label and reduced cache-hit rate", () => {
+	assert.equal(
+		estimatedCost("claude-sonnet-5-6", { cache_read_input_tokens: 1_000_000 }),
+		"$0.10 (claude-sonnet-5.6)",
+	);
+});
